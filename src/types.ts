@@ -1,7 +1,10 @@
-export type ShelfCategory =
-  | 'Vie quotidienne'
-  | 'Idées & Projets'
-  | 'Voyages & Lectures';
+export type ShelfCategory = string;
+
+export const DEFAULT_CATEGORIES: string[] = [
+  'Vie quotidienne',
+  'Idées & Projets',
+  'Voyages & Lectures',
+];
 
 export type BindingColor =
   | 'terracotta'
@@ -61,8 +64,10 @@ export interface NotePage {
   updatedAtLabel: string;
   timestampLabel: string;
   tags: string[];
+  showChecklist?: boolean;
   checklistTitle?: string;
   checklist: ChecklistItem[];
+  showSketchBlock?: boolean;
   sketchCaption?: string;
   sketchStrokes: StrokePath[];
   pageStrokes?: StrokePath[];
@@ -108,6 +113,7 @@ export interface Notebook {
 
 export interface CarnetierState {
   notebooks: Notebook[];
+  categories: string[];
   selectedNotebookId: string;
   autoBackup: boolean;
   lastBackupTime: string;

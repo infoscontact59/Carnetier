@@ -1,4 +1,4 @@
-import { CarnetierState, Notebook } from '../types';
+import { CarnetierState, DEFAULT_CATEGORIES, Notebook } from '../types';
 import { INITIAL_NOTEBOOKS } from '../data/initialNotebooks';
 
 const STORAGE_KEY = 'carnetier_local_library_v1';
@@ -37,7 +37,17 @@ export function loadCarnetierState(): CarnetierState {
     if (raw) {
       const parsed = JSON.parse(raw) as CarnetierState;
       if (parsed && Array.isArray(parsed.notebooks) && parsed.notebooks.length > 0) {
-        return parsed;
+        const notebookCats = Array.from(
+          new Set(parsed.notebooks.map((n) => n.category).filter(Boolean))
+        );
+        const categories =
+          Array.isArray(parsed.categories) && parsed.categories.length > 0
+            ? Array.from(new Set([...parsed.categories, ...notebookCats]))
+            : Array.from(new Set([...DEFAULT_CATEGORIES, ...notebookCats]));
+        return {
+          ...parsed,
+          categories,
+        };
       }
     }
   } catch {
@@ -45,6 +55,7 @@ export function loadCarnetierState(): CarnetierState {
   }
   return {
     notebooks: INITIAL_NOTEBOOKS,
+    categories: DEFAULT_CATEGORIES,
     selectedNotebookId: INITIAL_NOTEBOOKS[0].id,
     autoBackup: true,
     lastBackupTime: '07:10',

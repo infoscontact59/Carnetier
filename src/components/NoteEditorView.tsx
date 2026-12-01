@@ -437,7 +437,6 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
   };
 
   const handleSketchPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
-    if (activeTool === 'text') return;
     e.preventDefault();
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -454,6 +453,10 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
       eraseSnapshotPushedRef.current = false;
       eraseSketchAtPoint(pt);
       return;
+    }
+
+    if (activeTool === 'text') {
+      setActiveTool('pen');
     }
 
     isDrawingSketchRef.current = true;
@@ -536,6 +539,10 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
   const activeSizePx =
     FONT_SIZES.find((s) => s.id === pageStyle.fontSize)?.px || '17px';
   const isInkMode = activeTool !== 'text';
+  const hasChecklist = page.showChecklist ?? page.checklist.length > 0;
+  const hasSketchBlock =
+    page.showSketchBlock ??
+    (page.sketchStrokes.length > 0 || Boolean(page.sketchCaption));
 
   return (
     <div className="min-h-screen flex flex-col bg-light-surface-container text-light-on-surface">
@@ -1067,172 +1074,234 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
             />
           </div>
 
-          {/* Interactive Checklist Section */}
-          <section
-            aria-label="Liste à cocher"
-            className="flex flex-col gap-3 bg-light-surface-container-low p-5 rounded-md border border-light-outline-variant"
-          >
-            <input
-              type="text"
-              value={page.checklistTitle || 'Ingrédients'}
-              onChange={(e) =>
-                commitPageChange({ ...page, checklistTitle: e.target.value }, false)
-              }
-              aria-label="Titre de la liste"
-              className="bg-transparent border-0 p-0 font-title text-title-md text-light-on-surface focus:outline-none focus:ring-0"
-            />
-
-            <ul className="flex flex-col gap-2.5">
-              {page.checklist.map((item) => (
-                <li key={item.id} className="flex items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() => handleToggleChecklist(item.id)}
-                    aria-label={
-                      item.checked ? 'Décocher élément' : 'Cocher élément'
-                    }
-                    className="inline-flex items-center justify-center shrink-0"
-                  >
-                    <span
-                      className={`material-symbols-outlined text-[22px] ${
-                        item.checked
-                          ? 'material-symbols-filled text-light-primary'
-                          : 'text-light-on-surface-variant hover:text-light-primary'
-                      }`}
-                    >
-                      {item.checked ? 'check_box' : 'check_box_outline_blank'}
-                    </span>
-                  </button>
-                  <input
-                    type="text"
-                    value={item.text}
-                    onChange={(e) =>
-                      handleEditChecklistText(item.id, e.target.value)
-                    }
-                    className={`flex-1 bg-transparent border-0 p-0 font-body text-body-lg focus:outline-none focus:ring-0 ${
-                      item.checked
-                        ? 'text-light-on-surface-variant line-through'
-                        : 'text-light-on-surface'
-                    }`}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => handleRemoveChecklistItem(item.id)}
-                    aria-label="Supprimer l'élément"
-                    className="inline-flex items-center justify-center w-8 h-8 rounded-full text-light-on-surface-variant hover:text-light-error hover:bg-light-surface-container-highest transition-colors no-print"
-                  >
-                    <span className="material-symbols-outlined text-[16px]">close</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-
-            <form
-              onSubmit={handleAddChecklistItem}
-              className="flex items-center gap-2 pt-1 no-print"
+          {/* Interactive Checklist Section (Optional) */}
+          {hasChecklist && (
+            <section
+              aria-label="Liste à cocher"
+              className="flex flex-col gap-3 bg-light-surface-container-low p-5 rounded-md border border-light-outline-variant"
             >
-              <span className="material-symbols-outlined text-[20px] text-light-outline">
-                add
-              </span>
-              <input
-                type="text"
-                value={newChecklistText}
-                onChange={(e) => setNewChecklistText(e.target.value)}
-                placeholder="Ajouter un élément à cocher..."
-                className="flex-1 bg-transparent border-0 p-0 font-body text-body-md text-light-on-surface placeholder:text-light-outline focus:outline-none focus:ring-0"
-              />
-              {newChecklistText.trim() && (
-                <button
-                  type="submit"
-                  className="px-3 py-1 rounded-full bg-light-surface-container-high text-light-on-surface font-label text-label-sm hover:bg-light-surface-variant"
-                >
-                  Ajouter
-                </button>
-              )}
-            </form>
-          </section>
-
-          {/* Inline Stylus Sketch Block */}
-          <figure className="flex flex-col sm:flex-row sm:items-center justify-between gap-5 p-5 rounded-md bg-light-surface-container-low border border-light-outline-variant">
-            <div className="flex flex-col gap-2 flex-1">
-              <span className="font-label text-label-sm text-light-tertiary">
-                Croquis au stylet
-              </span>
-
-              <textarea
-                rows={2}
-                value={page.sketchCaption || ''}
-                onChange={(e) =>
-                  commitPageChange(
-                    { ...page, sketchCaption: e.target.value },
-                    false
-                  )
-                }
-                placeholder="Légende du croquis..."
-                className="w-full resize-none bg-transparent border-0 p-0 font-body text-body-md text-light-on-surface focus:outline-none focus:ring-0"
-              />
-            </div>
-
-            {/* Interactive SVG Botanical / Freehand Sketch Canvas */}
-            <div
-              className={`relative z-30 rounded-md bg-light-surface-container-lowest border shrink-0 overflow-hidden ${
-                isInkMode
-                  ? 'border-light-primary ring-2 ring-light-primary/20'
-                  : 'border-light-outline-variant'
-              }`}
-            >
-              <svg
-                ref={sketchSvgRef}
-                viewBox="0 0 180 120"
-                onPointerDown={handleSketchPointerDown}
-                onPointerMove={handleSketchPointerMove}
-                onPointerUp={finishSketchStroke}
-                onPointerCancel={finishSketchStroke}
-                onPointerLeave={finishSketchStroke}
-                style={{ touchAction: isInkMode ? 'none' : 'auto' }}
-                className={`w-60 h-40 sm:w-52 sm:h-36 select-none ${
-                  activeTool === 'pen' || activeTool === 'highlighter'
-                    ? 'cursor-crosshair touch-none'
-                    : activeTool === 'eraser'
-                      ? 'cursor-cell touch-none'
-                      : 'cursor-default'
-                }`}
-                fill="none"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-label="Zone de croquis au stylet"
-              >
-                {page.sketchStrokes.map((stroke) => (
-                  <path
-                    key={stroke.id}
-                    d={stroke.d}
-                    stroke={stroke.color}
-                    strokeWidth={stroke.width}
-                    strokeOpacity={stroke.opacity ?? 1}
-                  />
-                ))}
-                {draftSketchPoints.length > 0 && (
-                  <path
-                    d={buildSmoothPath(draftSketchPoints)}
-                    stroke={
-                      activeTool === 'highlighter' ? highlighterColor : penColor
-                    }
-                    strokeWidth={activeTool === 'highlighter' ? 10 : penThickness}
-                    strokeOpacity={activeTool === 'highlighter' ? 0.6 : 1}
-                  />
-                )}
-              </svg>
-              {page.sketchStrokes.length === 0 && draftSketchPoints.length === 0 && (
+              <div className="flex items-center justify-between gap-2">
+                <input
+                  type="text"
+                  value={page.checklistTitle || 'À noter'}
+                  onChange={(e) =>
+                    commitPageChange(
+                      { ...page, checklistTitle: e.target.value },
+                      false
+                    )
+                  }
+                  aria-label="Titre de la liste"
+                  className="flex-1 bg-transparent border-0 p-0 font-title text-title-md text-light-on-surface focus:outline-none focus:ring-0"
+                />
                 <button
                   type="button"
-                  onClick={() => setActiveTool('pen')}
-                  className="absolute inset-0 flex items-center justify-center font-mono text-mono-sm text-light-outline hover:text-light-primary transition-colors"
+                  onClick={() =>
+                    commitPageChange({
+                      ...page,
+                      showChecklist: false,
+                      checklist: [],
+                    })
+                  }
+                  title="Retirer cette tuile"
+                  aria-label="Retirer la liste à cocher"
+                  className="w-7 h-7 rounded-full inline-flex items-center justify-center text-light-on-surface-variant hover:text-light-error hover:bg-light-surface-container-highest transition-colors no-print"
                 >
-                  Dessiner ici
+                  <span className="material-symbols-outlined text-[16px]">
+                    close
+                  </span>
                 </button>
-              )}
-            </div>
-          </figure>
+              </div>
+
+              <ul className="flex flex-col gap-2.5">
+                {page.checklist.map((item) => (
+                  <li key={item.id} className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleChecklist(item.id)}
+                      aria-label={
+                        item.checked ? 'Décocher élément' : 'Cocher élément'
+                      }
+                      className="inline-flex items-center justify-center shrink-0"
+                    >
+                      <span
+                        className={`material-symbols-outlined text-[22px] ${
+                          item.checked
+                            ? 'material-symbols-filled text-light-primary'
+                            : 'text-light-on-surface-variant hover:text-light-primary'
+                        }`}
+                      >
+                        {item.checked ? 'check_box' : 'check_box_outline_blank'}
+                      </span>
+                    </button>
+                    <input
+                      type="text"
+                      value={item.text}
+                      onChange={(e) =>
+                        handleEditChecklistText(item.id, e.target.value)
+                      }
+                      className={`flex-1 bg-transparent border-0 p-0 font-body text-body-lg focus:outline-none focus:ring-0 ${
+                        item.checked
+                          ? 'text-light-on-surface-variant line-through'
+                          : 'text-light-on-surface'
+                      }`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveChecklistItem(item.id)}
+                      aria-label="Supprimer l'élément"
+                      className="inline-flex items-center justify-center w-8 h-8 rounded-full text-light-on-surface-variant hover:text-light-error hover:bg-light-surface-container-highest transition-colors no-print"
+                    >
+                      <span className="material-symbols-outlined text-[16px]">
+                        close
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+
+              <form
+                onSubmit={handleAddChecklistItem}
+                className="flex items-center gap-2 pt-1 no-print"
+              >
+                <span className="material-symbols-outlined text-[20px] text-light-outline">
+                  add
+                </span>
+                <input
+                  type="text"
+                  value={newChecklistText}
+                  onChange={(e) => setNewChecklistText(e.target.value)}
+                  placeholder="Ajouter un élément à cocher..."
+                  className="flex-1 bg-transparent border-0 p-0 font-body text-body-md text-light-on-surface placeholder:text-light-outline focus:outline-none focus:ring-0"
+                />
+                {newChecklistText.trim() && (
+                  <button
+                    type="submit"
+                    className="px-3 py-1 rounded-full bg-light-surface-container-high text-light-on-surface font-label text-label-sm hover:bg-light-surface-variant"
+                  >
+                    Ajouter
+                  </button>
+                )}
+              </form>
+            </section>
+          )}
+
+          {/* Inline Stylus Sketch Block (Optional) */}
+          {hasSketchBlock && (
+            <figure className="relative flex flex-col sm:flex-row sm:items-center justify-between gap-5 p-5 rounded-md bg-light-surface-container-low border border-light-outline-variant">
+              <div className="flex flex-col gap-2 flex-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-label text-label-sm text-light-tertiary">
+                    Croquis au stylet
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      commitPageChange({
+                        ...page,
+                        showSketchBlock: false,
+                        sketchCaption: '',
+                        sketchStrokes: [],
+                      })
+                    }
+                    title="Retirer le bloc croquis"
+                    aria-label="Retirer le bloc croquis"
+                    className="w-7 h-7 rounded-full inline-flex items-center justify-center text-light-on-surface-variant hover:text-light-error hover:bg-light-surface-container-highest transition-colors no-print sm:hidden"
+                  >
+                    <span className="material-symbols-outlined text-[16px]">
+                      close
+                    </span>
+                  </button>
+                </div>
+
+                <textarea
+                  rows={2}
+                  value={page.sketchCaption || ''}
+                  onChange={(e) =>
+                    commitPageChange(
+                      { ...page, sketchCaption: e.target.value },
+                      false
+                    )
+                  }
+                  placeholder="Légende du croquis..."
+                  className="w-full resize-none bg-transparent border-0 p-0 font-body text-body-md text-light-on-surface focus:outline-none focus:ring-0"
+                />
+              </div>
+
+              {/* Interactive SVG Botanical / Freehand Sketch Canvas */}
+              <div
+                className={`relative z-30 rounded-md bg-light-surface-container-lowest border shrink-0 overflow-hidden ${
+                  isInkMode
+                    ? 'border-light-primary ring-2 ring-light-primary/20'
+                    : 'border-light-outline-variant'
+                }`}
+              >
+                <svg
+                  ref={sketchSvgRef}
+                  viewBox="0 0 180 120"
+                  onPointerDown={handleSketchPointerDown}
+                  onPointerMove={handleSketchPointerMove}
+                  onPointerUp={finishSketchStroke}
+                  onPointerCancel={finishSketchStroke}
+                  onPointerLeave={finishSketchStroke}
+                  style={{ touchAction: 'none' }}
+                  className={`w-60 h-40 sm:w-52 sm:h-36 select-none touch-none ${
+                    activeTool === 'eraser'
+                      ? 'cursor-cell'
+                      : 'cursor-crosshair'
+                  }`}
+                  fill="none"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-label="Zone de croquis au stylet"
+                >
+                  {page.sketchStrokes.map((stroke) => (
+                    <path
+                      key={stroke.id}
+                      d={stroke.d}
+                      stroke={stroke.color}
+                      strokeWidth={stroke.width}
+                      strokeOpacity={stroke.opacity ?? 1}
+                    />
+                  ))}
+                  {draftSketchPoints.length > 0 && (
+                    <path
+                      d={buildSmoothPath(draftSketchPoints)}
+                      stroke={
+                        activeTool === 'highlighter' ? highlighterColor : penColor
+                      }
+                      strokeWidth={activeTool === 'highlighter' ? 10 : penThickness}
+                      strokeOpacity={activeTool === 'highlighter' ? 0.6 : 1}
+                    />
+                  )}
+                </svg>
+                {page.sketchStrokes.length === 0 &&
+                  draftSketchPoints.length === 0 && (
+                    <span className="pointer-events-none absolute inset-0 flex items-center justify-center font-mono text-mono-sm text-light-outline">
+                      Dessiner ici
+                    </span>
+                  )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() =>
+                  commitPageChange({
+                    ...page,
+                    showSketchBlock: false,
+                    sketchCaption: '',
+                    sketchStrokes: [],
+                  })
+                }
+                title="Retirer le bloc croquis"
+                aria-label="Retirer le bloc croquis"
+                className="hidden sm:inline-flex w-7 h-7 rounded-full items-center justify-center text-light-on-surface-variant hover:text-light-error hover:bg-light-surface-container-highest transition-colors no-print self-start"
+              >
+                <span className="material-symbols-outlined text-[16px]">
+                  close
+                </span>
+              </button>
+            </figure>
+          )}
         </article>
       </main>
 
@@ -1305,21 +1374,63 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
           <button
             type="button"
             onClick={() => {
-              const item: ChecklistItem = {
-                id: `chk-${Date.now()}`,
-                text: 'Nouvel élément',
-                checked: false,
-              };
-              commitPageChange({
-                ...page,
-                checklist: [...page.checklist, item],
-              });
+              if (!hasChecklist) {
+                commitPageChange({
+                  ...page,
+                  showChecklist: true,
+                  checklistTitle: page.checklistTitle || 'À noter',
+                  checklist:
+                    page.checklist.length > 0
+                      ? page.checklist
+                      : [
+                          {
+                            id: `chk-${Date.now()}`,
+                            text: 'Nouvel élément',
+                            checked: false,
+                          },
+                        ],
+                });
+              } else {
+                const item: ChecklistItem = {
+                  id: `chk-${Date.now()}`,
+                  text: 'Nouvel élément',
+                  checked: false,
+                };
+                commitPageChange({
+                  ...page,
+                  showChecklist: true,
+                  checklist: [...page.checklist, item],
+                });
+              }
             }}
-            aria-label="Ajouter une case à cocher"
-            title="Ajouter une case à cocher"
-            className="inline-flex items-center justify-center w-11 h-11 rounded-full text-light-on-surface hover:bg-light-surface-container transition-colors"
+            aria-label="Ajouter une liste à cocher"
+            title="Ajouter une liste à cocher"
+            className={`inline-flex items-center justify-center w-11 h-11 rounded-full transition-colors ${
+              hasChecklist
+                ? 'text-light-primary bg-light-surface-container'
+                : 'text-light-on-surface hover:bg-light-surface-container'
+            }`}
           >
             <span className="material-symbols-outlined text-[20px]">check_box</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              commitPageChange({
+                ...page,
+                showSketchBlock: !hasSketchBlock,
+              })
+            }
+            aria-label="Afficher ou masquer le bloc croquis"
+            title="Bloc croquis au stylet"
+            className={`inline-flex items-center justify-center w-11 h-11 rounded-full transition-colors ${
+              hasSketchBlock
+                ? 'text-light-primary bg-light-surface-container'
+                : 'text-light-on-surface hover:bg-light-surface-container'
+            }`}
+          >
+            <span className="material-symbols-outlined text-[20px]">gesture</span>
           </button>
 
           <button

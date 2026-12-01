@@ -91,17 +91,51 @@ export default function App() {
     setScreen(resolvedMode === 'canvas' ? 'canvas' : 'editor');
   };
 
+  const handleAddCategory = (rawName: string) => {
+    const name = rawName.trim();
+    if (!name) return;
+    setState((prev) => {
+      if (prev.categories.includes(name)) return prev;
+      return {
+        ...prev,
+        categories: [...prev.categories, name],
+        lastBackupTime: prev.autoBackup ? formatCurrentTime() : prev.lastBackupTime,
+      };
+    });
+  };
+
+  const handleDeleteCategory = (catName: string) => {
+    setState((prev) => {
+      if (prev.categories.length <= 1) return prev;
+      const remainingCats = prev.categories.filter((c) => c !== catName);
+      const fallbackCat = remainingCats[0];
+      return {
+        ...prev,
+        categories: remainingCats,
+        notebooks: prev.notebooks.map((nb) =>
+          nb.category === catName ? { ...nb, category: fallbackCat } : nb
+        ),
+        lastBackupTime: prev.autoBackup ? formatCurrentTime() : prev.lastBackupTime,
+      };
+    });
+    if (activeFilter === catName) {
+      setActiveFilter('all');
+    }
+  };
+
   const handleCreateNotebook = (payload: {
     title: string;
     bindingColor: BindingColor;
     defaultPaper: PaperType;
     category: ShelfCategory;
+    startCompletelyBlank: boolean;
   }) => {
     const id = `nb-${Date.now()}`;
     const firstPageId = `${id}-p1`;
     const isCanvas = payload.defaultPaper === 'canvas';
     const pagePaper: Exclude<PaperType, 'canvas'> =
       payload.defaultPaper === 'canvas' ? 'dotted' : payload.defaultPaper;
+    const isPureBlank = payload.startCompletelyBlank;
 
     const newNotebook: Notebook = {
       id,
@@ -115,35 +149,41 @@ export default function App() {
       updatedAtLabel: "Aujourd'hui",
       activePageId: firstPageId,
       boardTitle: 'Planche 1 · Libre',
-      boardCards: [
-        {
-          id: `${id}-b1`,
-          kind: 'sticky',
-          title: 'Premières idées',
-          color: 'butter',
-          rotation: -1,
-          pinned: true,
-          body: 'Glissez ce post-it ou ajoutez vos croquis sur le tableau libre.',
-          x: 0,
-          y: 0,
-          column: 'left',
-        },
-      ],
+      boardCards: isPureBlank
+        ? []
+        : [
+            {
+              id: `${id}-b1`,
+              kind: 'sticky',
+              title: 'Premières idées',
+              color: 'butter',
+              rotation: -1,
+              pinned: true,
+              body: 'Glissez ce post-it ou ajoutez vos croquis sur le tableau libre.',
+              x: 0,
+              y: 0,
+              column: 'left',
+            },
+          ],
       boardStrokes: [],
       pages: [
         {
           id: firstPageId,
           pageNumber: 1,
-          title: payload.title,
-          body: 'Première feuille prête pour vos notes, listes à cocher et croquis au stylet.',
+          title: isPureBlank ? '' : payload.title,
+          body: isPureBlank
+            ? ''
+            : 'Première feuille prête pour vos notes, listes à cocher et croquis au stylet.',
           updatedAtLabel: "Aujourd'hui",
           timestampLabel: formatCurrentDateLabel(),
-          tags: ['nouveau'],
+          tags: isPureBlank ? [] : ['nouveau'],
+          showChecklist: !isPureBlank,
           checklistTitle: 'À noter',
-          checklist: [
-            { id: `${id}-c1`, text: 'Première étape à définir', checked: false },
-          ],
-          sketchCaption: 'Zone de croquis prête pour le stylet.',
+          checklist: isPureBlank
+            ? []
+            : [{ id: `${id}-c1`, text: 'Première étape à définir', checked: false }],
+          showSketchBlock: !isPureBlank,
+          sketchCaption: isPureBlank ? '' : 'Zone de croquis prête pour le stylet.',
           sketchStrokes: [],
           pageStrokes: [],
           paperType: pagePaper,
@@ -153,6 +193,9 @@ export default function App() {
 
     setState((prev) => ({
       ...prev,
+      categories: prev.categories.includes(payload.category)
+        ? prev.categories
+        : [...prev.categories, payload.category],
       notebooks: [...prev.notebooks, newNotebook],
       selectedNotebookId: id,
       lastBackupTime: prev.autoBackup ? formatCurrentTime() : prev.lastBackupTime,
@@ -194,13 +237,15 @@ export default function App() {
     const newPage: NotePage = {
       id: newPageId,
       pageNumber: nextNum,
-      title: `Nouvelle note — Page ${nextNum}`,
+      title: '',
       body: '',
       updatedAtLabel: "Aujourd'hui",
       timestampLabel: formatCurrentDateLabel(),
       tags: [],
-      checklistTitle: 'Liste à cocher',
+      showChecklist: false,
+      checklistTitle: 'À noter',
       checklist: [],
+      showSketchBlock: false,
       sketchCaption: '',
       sketchStrokes: [],
       pageStrokes: [],
@@ -322,10 +367,14 @@ export default function App() {
   };
 
   const handleImportNotebooks = (imported: Notebook[]) => {
+    const importedCats = Array.from(
+      new Set(imported.map((n) => n.category).filter(Boolean))
+    );
     setState((prev) => {
       const nextState: CarnetierState = {
         ...prev,
         notebooks: imported,
+        categories: Array.from(new Set([...prev.categories, ...importedCats])),
         selectedNotebookId: imported[0]?.id || prev.selectedNotebookId,
         lastBackupTime: formatCurrentTime(),
       };
@@ -339,10 +388,13 @@ export default function App() {
       {screen === 'shelf' && (
         <BookshelfView
           notebooks={state.notebooks}
+          categories={state.categories}
           selectedNotebookId={state.selectedNotebookId}
           activeFilter={activeFilter}
           searchQuery={searchQuery}
           onSelectFilter={setActiveFilter}
+          onAddCategory={handleAddCategory}
+          onDeleteCategory={handleDeleteCategory}
           onSearchChange={setSearchQuery}
           onSelectNotebook={handleSelectNotebook}
           onSelectPageInNotebook={handleSelectPageInNotebook}
@@ -390,6 +442,8 @@ export default function App() {
 
       {showNewModal && (
         <NewNotebookModal
+          categories={state.categories}
+          onAddCategory={handleAddCategory}
           onClose={() => setShowNewModal(false)}
           onCreate={handleCreateNotebook}
         />

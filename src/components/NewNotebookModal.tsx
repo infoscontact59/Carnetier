@@ -7,12 +7,15 @@ import {
 } from '../types';
 
 interface NewNotebookModalProps {
+  categories: string[];
+  onAddCategory: (name: string) => void;
   onClose: () => void;
   onCreate: (payload: {
     title: string;
     bindingColor: BindingColor;
     defaultPaper: PaperType;
     category: ShelfCategory;
+    startCompletelyBlank: boolean;
   }) => void;
 }
 
@@ -32,24 +35,41 @@ const PAPER_CHOICES: Array<{ id: PaperType; label: string; icon: string }> = [
   { id: 'canvas', label: 'Tableau libre', icon: 'dashboard' },
 ];
 
-const CATEGORY_CHOICES: ShelfCategory[] = [
-  'Voyages & Lectures',
-  'Vie quotidienne',
-  'Idées & Projets',
-];
-
 export const NewNotebookModal: React.FC<NewNotebookModalProps> = ({
+  categories,
+  onAddCategory,
   onClose,
   onCreate,
 }) => {
   const [title, setTitle] = useState('Carnet de voyage');
   const [bindingColor, setBindingColor] = useState<BindingColor>('sage');
   const [defaultPaper, setDefaultPaper] = useState<PaperType>('dotted');
-  const [category, setCategory] = useState<ShelfCategory>('Voyages & Lectures');
+  const [category, setCategory] = useState<ShelfCategory>(
+    categories[0] || 'Voyages & Lectures'
+  );
+  const [startCompletelyBlank, setStartCompletelyBlank] = useState<boolean>(false);
+  const [addingShelf, setAddingShelf] = useState(false);
+  const [newShelfName, setNewShelfName] = useState('');
 
   const colorStyle = BINDING_COLOR_STYLES[bindingColor];
   const activePaperMeta =
     PAPER_CHOICES.find((p) => p.id === defaultPaper) || PAPER_CHOICES[0];
+
+  const handlePaperSelect = (paperId: PaperType) => {
+    setDefaultPaper(paperId);
+    if (paperId === 'blank') {
+      setStartCompletelyBlank(true);
+    }
+  };
+
+  const handleCreateShelf = () => {
+    const clean = newShelfName.trim();
+    if (!clean) return;
+    onAddCategory(clean);
+    setCategory(clean);
+    setNewShelfName('');
+    setAddingShelf(false);
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -59,6 +79,7 @@ export const NewNotebookModal: React.FC<NewNotebookModalProps> = ({
       bindingColor,
       defaultPaper,
       category,
+      startCompletelyBlank,
     });
   };
 
@@ -98,7 +119,7 @@ export const NewNotebookModal: React.FC<NewNotebookModalProps> = ({
           </button>
         </header>
 
-        <form onSubmit={handleSubmit} className="flex flex-col gap-6">
+        <form onSubmit={handleSubmit} className="flex flex-col gap-5">
           {/* Top Preview + Title Input */}
           <div className="grid grid-cols-12 gap-5 sm:gap-6 items-center bg-light-surface-container-low p-5 rounded-lg border border-light-outline-variant">
             {/* Live Spine Preview */}
@@ -192,7 +213,7 @@ export const NewNotebookModal: React.FC<NewNotebookModalProps> = ({
                     type="button"
                     role="radio"
                     aria-checked={selected}
-                    onClick={() => setDefaultPaper(paper.id)}
+                    onClick={() => handlePaperSelect(paper.id)}
                     className={`flex flex-col items-center justify-center gap-1.5 p-3 rounded-md transition-colors ${
                       selected
                         ? 'bg-light-surface-container border-2 border-light-primary text-light-on-surface'
@@ -211,6 +232,19 @@ export const NewNotebookModal: React.FC<NewNotebookModalProps> = ({
                 );
               })}
             </div>
+
+            {/* Option: Pure blank page without pre-filled blocks */}
+            <label className="flex items-center gap-2.5 pt-1 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={startCompletelyBlank}
+                onChange={(e) => setStartCompletelyBlank(e.target.checked)}
+                className="w-4 h-4 rounded border-light-outline-variant text-light-primary focus:ring-light-primary"
+              />
+              <span className="font-body text-body-md text-light-on-surface-variant">
+                Page de départ complètement vierge (sans tuiles « À noter », « Croquis » ou « Post-it »)
+              </span>
+            </label>
           </div>
 
           {/* Shelf / Category Selector */}
@@ -219,7 +253,7 @@ export const NewNotebookModal: React.FC<NewNotebookModalProps> = ({
               Étagère
             </span>
             <div className="flex flex-wrap items-center gap-2">
-              {CATEGORY_CHOICES.map((cat) => {
+              {categories.map((cat) => {
                 const selected = category === cat;
                 return (
                   <button
@@ -237,6 +271,41 @@ export const NewNotebookModal: React.FC<NewNotebookModalProps> = ({
                   </button>
                 );
               })}
+
+              {addingShelf ? (
+                <div className="inline-flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    autoFocus
+                    value={newShelfName}
+                    onChange={(e) => setNewShelfName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleCreateShelf();
+                      }
+                    }}
+                    placeholder="Nom de l'étagère..."
+                    className="h-10 w-40 px-3.5 rounded-full bg-light-surface-container-lowest border border-light-primary font-body text-body-md text-light-on-surface focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleCreateShelf}
+                    className="h-10 px-3.5 rounded-full bg-light-primary text-light-on-primary font-label text-label-sm"
+                  >
+                    OK
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setAddingShelf(true)}
+                  className="inline-flex items-center gap-1 min-h-[40px] px-3.5 py-2 rounded-full border border-dashed border-light-outline-variant text-light-on-surface-variant hover:border-light-primary hover:text-light-primary transition-colors font-label text-label-sm"
+                >
+                  <span className="material-symbols-outlined text-[16px]">add</span>
+                  <span>Nouvelle étagère</span>
+                </button>
+              )}
             </div>
           </div>
 

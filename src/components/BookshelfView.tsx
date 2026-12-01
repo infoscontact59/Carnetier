@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   BINDING_COLOR_STYLES,
+  DEFAULT_CATEGORIES,
   Notebook,
   NotebookMode,
   ShelfCategory,
@@ -9,10 +10,13 @@ import { PWAInstallButton } from './PWAInstallButton';
 
 interface BookshelfViewProps {
   notebooks: Notebook[];
+  categories: string[];
   selectedNotebookId: string;
   activeFilter: 'all' | ShelfCategory;
   searchQuery: string;
   onSelectFilter: (filter: 'all' | ShelfCategory) => void;
+  onAddCategory: (name: string) => void;
+  onDeleteCategory: (name: string) => void;
   onSearchChange: (q: string) => void;
   onSelectNotebook: (id: string) => void;
   onSelectPageInNotebook: (notebookId: string, pageId: string) => void;
@@ -25,23 +29,15 @@ interface BookshelfViewProps {
   onDeletePage: (notebookId: string, pageId: string) => void;
 }
 
-const FILTER_OPTIONS: Array<{
-  id: 'all' | ShelfCategory;
-  desktopLabel: string;
-  mobileLabel: string;
-}> = [
-  { id: 'all', desktopLabel: 'Toutes les étagères', mobileLabel: 'Tout' },
-  { id: 'Vie quotidienne', desktopLabel: 'Vie quotidienne', mobileLabel: 'Quotidien' },
-  { id: 'Idées & Projets', desktopLabel: 'Idées & Projets', mobileLabel: 'Projets' },
-  { id: 'Voyages & Lectures', desktopLabel: 'Voyages & Lectures', mobileLabel: 'Lectures' },
-];
-
 export const BookshelfView: React.FC<BookshelfViewProps> = ({
   notebooks,
+  categories,
   selectedNotebookId,
   activeFilter,
   searchQuery,
   onSelectFilter,
+  onAddCategory,
+  onDeleteCategory,
   onSearchChange,
   onSelectNotebook,
   onSelectPageInNotebook,
@@ -54,6 +50,8 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
   onDeletePage,
 }) => {
   const [confirmDeleteNotebookId, setConfirmDeleteNotebookId] = useState<string | null>(null);
+  const [addingShelf, setAddingShelf] = useState(false);
+  const [newShelfName, setNewShelfName] = useState('');
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
   const filteredNotebooks = useMemo(() => {
@@ -120,6 +118,16 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
       lg: 'w-14 sm:w-24',
     };
     return `${heightMap[nb.spineHeight]} ${widthMap[nb.spineWidth]}`;
+  };
+
+  const handleCreateShelf = (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = newShelfName.trim();
+    if (!clean) return;
+    onAddCategory(clean);
+    onSelectFilter(clean);
+    setNewShelfName('');
+    setAddingShelf(false);
   };
 
   const notebookPendingDelete = confirmDeleteNotebookId
@@ -224,35 +232,102 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
       {/* Main Workspace */}
       <main className="flex-1 px-4 sm:px-page-margin py-5 sm:py-6">
         <div className="max-w-6xl mx-auto flex flex-col gap-6 sm:gap-7">
-          {/* Filter Row */}
+          {/* Filter Row (Dynamic Shelves + Add Shelf) */}
           <nav
             aria-label="Filtrer les étagères"
             className="flex items-center justify-between gap-4"
           >
             <div className="flex items-center gap-2 sm:gap-2.5 overflow-x-auto pb-1 sm:pb-0 sm:flex-wrap">
-              {FILTER_OPTIONS.map((opt) => {
-                const isSelected = activeFilter === opt.id;
+              <button
+                type="button"
+                aria-pressed={activeFilter === 'all'}
+                onClick={() => onSelectFilter('all')}
+                className={`inline-flex items-center shrink-0 min-h-[36px] sm:min-h-[40px] px-3.5 sm:px-4 py-1.5 sm:py-2 rounded-full transition-colors whitespace-nowrap ${
+                  activeFilter === 'all'
+                    ? 'bg-light-inverse-surface text-light-inverse-on-surface'
+                    : 'bg-light-surface-container-low text-light-on-surface-variant border border-light-outline-variant hover:bg-light-surface-container-high'
+                }`}
+              >
+                <span className="font-label text-label-sm sm:text-label-lg sm:hidden">
+                  Tout
+                </span>
+                <span className="font-label text-label-lg hidden sm:inline">
+                  Toutes les étagères
+                </span>
+              </button>
+
+              {categories.map((cat) => {
+                const isSelected = activeFilter === cat;
+                const isCustom = !DEFAULT_CATEGORIES.includes(cat);
                 return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    aria-pressed={isSelected}
-                    onClick={() => onSelectFilter(opt.id)}
-                    className={`inline-flex items-center shrink-0 min-h-[36px] sm:min-h-[40px] px-3.5 sm:px-4 py-1.5 sm:py-2 rounded-full transition-colors whitespace-nowrap ${
+                  <div
+                    key={cat}
+                    className={`inline-flex items-center shrink-0 min-h-[36px] sm:min-h-[40px] rounded-full transition-colors whitespace-nowrap ${
                       isSelected
                         ? 'bg-light-inverse-surface text-light-inverse-on-surface'
                         : 'bg-light-surface-container-low text-light-on-surface-variant border border-light-outline-variant hover:bg-light-surface-container-high'
                     }`}
                   >
-                    <span className="font-label text-label-sm sm:text-label-lg sm:hidden">
-                      {opt.mobileLabel}
-                    </span>
-                    <span className="font-label text-label-lg hidden sm:inline">
-                      {opt.desktopLabel}
-                    </span>
-                  </button>
+                    <button
+                      type="button"
+                      aria-pressed={isSelected}
+                      onClick={() => onSelectFilter(cat)}
+                      className={`px-3.5 sm:px-4 py-1.5 sm:py-2 font-label text-label-sm sm:text-label-lg ${
+                        isCustom && categories.length > 1 ? 'pr-1.5' : ''
+                      }`}
+                    >
+                      {cat}
+                    </button>
+                    {isCustom && categories.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => onDeleteCategory(cat)}
+                        aria-label={`Supprimer l'étagère ${cat}`}
+                        title="Supprimer cette étagère"
+                        className="mr-1.5 w-6 h-6 rounded-full inline-flex items-center justify-center hover:bg-black/15"
+                      >
+                        <span className="material-symbols-outlined text-[14px]">
+                          close
+                        </span>
+                      </button>
+                    )}
+                  </div>
                 );
               })}
+
+              {addingShelf ? (
+                <form
+                  onSubmit={handleCreateShelf}
+                  className="inline-flex items-center gap-1.5 shrink-0"
+                >
+                  <input
+                    type="text"
+                    autoFocus
+                    value={newShelfName}
+                    onChange={(e) => setNewShelfName(e.target.value)}
+                    onBlur={() => {
+                      if (!newShelfName.trim()) setAddingShelf(false);
+                    }}
+                    placeholder="Nom d'étagère..."
+                    className="h-9 sm:h-10 w-36 px-3.5 rounded-full bg-light-surface-container-lowest border border-light-primary font-body text-body-md text-light-on-surface focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    className="h-9 sm:h-10 px-3.5 rounded-full bg-light-primary text-light-on-primary font-label text-label-sm"
+                  >
+                    Ajouter
+                  </button>
+                </form>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setAddingShelf(true)}
+                  className="inline-flex items-center gap-1 shrink-0 min-h-[36px] sm:min-h-[40px] px-3.5 py-1.5 rounded-full border border-dashed border-light-outline-variant text-light-on-surface-variant hover:border-light-primary hover:text-light-primary transition-colors font-label text-label-sm whitespace-nowrap"
+                >
+                  <span className="material-symbols-outlined text-[16px]">add</span>
+                  <span>Étagère</span>
+                </button>
+              )}
             </div>
 
             <div className="flex items-center gap-3 shrink-0">
@@ -375,10 +450,10 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
               </span>
               <div className="flex flex-col gap-1">
                 <h2 className="font-headline text-headline-md text-light-on-surface">
-                  Aucun carnet trouvé
+                  Aucun carnet sur cette étagère
                 </h2>
                 <p className="font-body text-body-md text-light-on-surface-variant">
-                  Aucun carnet ni aucune page ne correspond à votre filtre actuel.
+                  Posez un nouveau carnet ici ou revenez à toutes les étagères.
                 </p>
               </div>
               <div className="flex items-center gap-3">
@@ -432,8 +507,8 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                       <button
                         type="button"
                         onClick={() => onAddPage(activeNotebook.id)}
-                        title="Ajouter une nouvelle page"
-                        aria-label="Ajouter une nouvelle page"
+                        title="Ajouter une nouvelle page vierge"
+                        aria-label="Ajouter une nouvelle page vierge"
                         className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-light-surface-container-low border border-light-outline-variant text-light-on-surface hover:border-light-primary hover:text-light-primary transition-colors"
                       >
                         <span className="material-symbols-outlined text-[18px]">add</span>
@@ -463,7 +538,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                         className="inline-flex items-center gap-1.5 min-h-[40px] px-4 py-2 rounded-full bg-light-primary text-light-on-primary font-label text-label-lg"
                       >
                         <span className="material-symbols-outlined text-[18px]">add</span>
-                        <span>Créer une fiche</span>
+                        <span>Créer une page vierge</span>
                       </button>
                     </div>
                   ) : (
@@ -505,7 +580,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                                 </span>
                               </div>
                               <h3 className="font-headline text-title-md text-light-on-surface truncate">
-                                {page.title || 'Sans titre'}
+                                {page.title || 'Page vierge'}
                               </h3>
                             </button>
 
@@ -514,7 +589,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                               onClick={() =>
                                 onDeletePage(activeNotebook.id, page.id)
                               }
-                              aria-label={`Supprimer la fiche ${page.title}`}
+                              aria-label={`Supprimer la fiche ${page.title || page.pageNumber}`}
                               title="Supprimer cette fiche"
                               className="px-3 flex items-center justify-center text-light-outline hover:text-light-error transition-colors shrink-0"
                             >
@@ -586,10 +661,11 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                     </div>
 
                     <h3 className="font-headline text-headline-lg text-light-on-surface text-balance">
-                      {activePage.title || 'Sans titre'}
+                      {activePage.title || 'Page vierge'}
                     </h3>
                     <p className="font-body text-body-lg text-light-on-surface-variant max-w-prose text-pretty">
-                      {activePage.body}
+                      {activePage.body ||
+                        'Feuille vierge prête pour écrire, dessiner au stylet ou ajouter une liste.'}
                     </p>
 
                     {activePage.checklist.length > 0 && (
@@ -649,7 +725,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                         onClick={() => onAddPage(activeNotebook.id)}
                         className="min-h-[40px] px-4 py-2 rounded-full bg-light-primary text-light-on-primary font-label text-label-lg"
                       >
-                        Nouvelle fiche
+                        Nouvelle page vierge
                       </button>
                     </div>
                   </div>
@@ -689,7 +765,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                     <button
                       type="button"
                       onClick={() => onAddPage(activeNotebook.id)}
-                      aria-label="Nouvelle fiche"
+                      aria-label="Nouvelle page vierge"
                       className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-light-surface-container-high text-light-on-surface border border-light-outline-variant"
                     >
                       <span className="material-symbols-outlined text-[18px]">
@@ -738,7 +814,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                       onClick={() => onAddPage(activeNotebook.id)}
                       className="min-h-[40px] px-4 py-2 rounded-full bg-light-primary text-light-on-primary font-label text-label-sm shrink-0"
                     >
-                      + Nouvelle fiche
+                      + Page vierge
                     </button>
                   </div>
                 ) : (
@@ -770,10 +846,10 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                             </span>
                           </div>
                           <h3 className="font-headline text-title-md text-light-on-surface">
-                            {page.title || 'Sans titre'}
+                            {page.title || 'Page vierge'}
                           </h3>
                           <p className="text-body-md text-light-on-surface-variant text-pretty line-clamp-2">
-                            {page.body}
+                            {page.body || 'Feuille vierge prête à écrire.'}
                           </p>
                         </button>
                         <button
@@ -781,7 +857,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                           onClick={() =>
                             onDeletePage(activeNotebook.id, page.id)
                           }
-                          aria-label={`Supprimer la fiche ${page.title}`}
+                          aria-label={`Supprimer la fiche ${page.title || page.pageNumber}`}
                           className="absolute top-2.5 right-2 w-8 h-8 rounded-full inline-flex items-center justify-center text-light-outline hover:text-light-error hover:bg-light-surface-container"
                         >
                           <span className="material-symbols-outlined text-[18px]">
