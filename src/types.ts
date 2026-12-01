@@ -31,9 +31,20 @@ export interface StrokePoint {
   y: number;
 }
 
+export type NoteFontFamily = 'sans' | 'serif' | 'mono' | 'hand';
+export type NoteFontSize = 'sm' | 'md' | 'lg' | 'xl';
+
+export interface NoteTextStyle {
+  fontFamily: NoteFontFamily;
+  fontSize: NoteFontSize;
+  color: string;
+  textAlign: 'left' | 'center';
+}
+
 export interface StrokePath {
   id: string;
   d: string;
+  points?: StrokePoint[];
   color: string;
   width: number;
   opacity?: number;
@@ -45,6 +56,8 @@ export interface NotePage {
   pageNumber: number;
   title: string;
   body: string;
+  bodyHtml?: string;
+  textStyle?: NoteTextStyle;
   updatedAtLabel: string;
   timestampLabel: string;
   tags: string[];
@@ -52,6 +65,7 @@ export interface NotePage {
   checklist: ChecklistItem[];
   sketchCaption?: string;
   sketchStrokes: StrokePath[];
+  pageStrokes?: StrokePath[];
   paperType: Exclude<PaperType, 'canvas'>;
 }
 

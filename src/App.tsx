@@ -145,6 +145,7 @@ export default function App() {
           ],
           sketchCaption: 'Zone de croquis prête pour le stylet.',
           sketchStrokes: [],
+          pageStrokes: [],
           paperType: pagePaper,
         },
       ],
@@ -158,6 +159,27 @@ export default function App() {
     }));
     setShowNewModal(false);
     setScreen(isCanvas ? 'canvas' : 'editor');
+  };
+
+  const handleDeleteNotebook = (notebookId: string) => {
+    setState((prev) => {
+      const remaining = prev.notebooks.filter((nb) => nb.id !== notebookId);
+      const nextSelected =
+        prev.selectedNotebookId === notebookId
+          ? remaining[0]?.id || ''
+          : prev.selectedNotebookId;
+      const nextState: CarnetierState = {
+        ...prev,
+        notebooks: remaining,
+        selectedNotebookId: nextSelected,
+        lastBackupTime: prev.autoBackup ? formatCurrentTime() : prev.lastBackupTime,
+      };
+      saveCarnetierState(nextState);
+      return nextState;
+    });
+    if (screen !== 'shelf' && activeNotebook?.id === notebookId) {
+      setScreen('shelf');
+    }
   };
 
   const handleAddPage = (notebookId: string, openEditorAfter = false) => {
@@ -181,6 +203,7 @@ export default function App() {
       checklist: [],
       sketchCaption: '',
       sketchStrokes: [],
+      pageStrokes: [],
       paperType: paper,
     };
 
@@ -199,6 +222,33 @@ export default function App() {
 
     if (openEditorAfter) {
       setScreen('editor');
+    }
+  };
+
+  const handleDeletePage = (notebookId: string, pageId: string) => {
+    const target = state.notebooks.find((n) => n.id === notebookId);
+    if (!target) return;
+    const remainingPages = target.pages.filter((p) => p.id !== pageId);
+    const nextActiveId =
+      target.activePageId === pageId
+        ? remainingPages[0]?.id || ''
+        : target.activePageId;
+
+    updateStateWithNotebooks((notebooks) =>
+      notebooks.map((nb) =>
+        nb.id === notebookId
+          ? {
+              ...nb,
+              updatedAtLabel: "Modifié aujourd'hui",
+              activePageId: nextActiveId,
+              pages: remainingPages,
+            }
+          : nb
+      )
+    );
+
+    if (screen === 'editor' && remainingPages.length === 0) {
+      setScreen('shelf');
     }
   };
 
@@ -301,6 +351,8 @@ export default function App() {
           onOpenNewModal={() => setShowNewModal(true)}
           onOpenBackupModal={() => setShowBackupModal(true)}
           onAddPage={(id) => handleAddPage(id, true)}
+          onDeleteNotebook={handleDeleteNotebook}
+          onDeletePage={handleDeletePage}
         />
       )}
 
@@ -316,6 +368,7 @@ export default function App() {
             handleSelectPageInNotebook(activeNotebook.id, pageId)
           }
           onAddPage={() => handleAddPage(activeNotebook.id, false)}
+          onDeletePage={() => handleDeletePage(activeNotebook.id, activePage.id)}
           onUpdatePage={(updatedPage) =>
             handleUpdatePage(activeNotebook.id, updatedPage)
           }

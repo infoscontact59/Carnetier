@@ -55,6 +55,7 @@
   --font-body: "PT Sans", sans-serif;
   --font-label: "PT Sans", sans-serif;
   --font-mono: "Source Code Pro", monospace;
+  --font-hand: "Caveat", cursive;
 
   /* Spacing tokens */
   --spacing-page-margin: 28px;

@@ -1,13 +1,22 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ChecklistItem,
   Notebook,
   NotebookMode,
+  NoteFontFamily,
+  NoteFontSize,
   NotePage,
+  NoteTextStyle,
   PaperType,
   StrokePath,
+  StrokePoint,
   StylusTool,
 } from '../types';
+import {
+  buildSmoothPath,
+  getNormalizedPointerCoords,
+  isPointNearStroke,
+} from '../utils/ink';
 
 interface NoteEditorViewProps {
   notebook: Notebook;
@@ -16,6 +25,7 @@ interface NoteEditorViewProps {
   onSwitchMode: (mode: NotebookMode) => void;
   onSelectPage: (pageId: string) => void;
   onAddPage: () => void;
+  onDeletePage: () => void;
   onUpdatePage: (updatedPage: NotePage) => void;
   onOpenBackupModal: () => void;
 }
@@ -33,6 +43,50 @@ const PEN_COLORS = [
   { hex: '#241916', label: 'Encre brune' },
 ];
 
+const HIGHLIGHTER_COLORS = [
+  { hex: '#FDEEA8', label: 'Jaune beurre' },
+  { hex: '#D8EFE4', label: 'Vert menthe' },
+  { hex: '#FADCD4', label: 'Rose pêche' },
+];
+
+const TEXT_COLORS = [
+  { hex: '#241916', label: 'Encre brune' },
+  { hex: '#98391D', label: 'Terre cuite' },
+  { hex: '#2F5D50', label: 'Vert sauge' },
+  { hex: '#00616B', label: 'Bleu pétrole' },
+  { hex: '#374B63', label: 'Bleu ardoise' },
+  { hex: '#6B3A4E', label: 'Prune' },
+];
+
+const FONT_FAMILIES: Array<{ id: NoteFontFamily; label: string; css: string }> = [
+  { id: 'sans', label: 'PT Sans (Défaut)', css: 'var(--font-body)' },
+  { id: 'serif', label: 'Noto Serif', css: 'var(--font-display)' },
+  { id: 'mono', label: 'Machine à écrire', css: 'var(--font-mono)' },
+  { id: 'hand', label: 'Manuscrit', css: 'var(--font-hand)' },
+];
+
+const FONT_SIZES: Array<{ id: NoteFontSize; label: string; px: string }> = [
+  { id: 'sm', label: 'Petit', px: '15px' },
+  { id: 'md', label: 'Normal', px: '17px' },
+  { id: 'lg', label: 'Grand', px: '21px' },
+  { id: 'xl', label: 'Très grand', px: '26px' },
+];
+
+const DEFAULT_TEXT_STYLE: NoteTextStyle = {
+  fontFamily: 'sans',
+  fontSize: 'md',
+  color: '#57423D',
+  textAlign: 'left',
+};
+
+function escapeHtml(str: string): string {
+  return str
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/\n/g, '<br>');
+}
+
 export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
   notebook,
   page,
@@ -40,35 +94,87 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
   onSwitchMode,
   onSelectPage,
   onAddPage,
+  onDeletePage,
   onUpdatePage,
   onOpenBackupModal,
 }) => {
   const [activeTool, setActiveTool] = useState<StylusTool>('text');
   const [penColor, setPenColor] = useState<string>('#98391D');
+  const [highlighterColor, setHighlighterColor] = useState<string>('#FDEEA8');
+  const [penThickness, setPenThickness] = useState<number>(2.5);
   const [newTag, setNewTag] = useState('');
   const [addingTag, setAddingTag] = useState(false);
   const [newChecklistText, setNewChecklistText] = useState('');
-  const [draftPath, setDraftPath] = useState<string | null>(null);
-  const [redoStrokes, setRedoStrokes] = useState<StrokePath[]>([]);
   const [copiedNotice, setCopiedNotice] = useState(false);
 
-  const svgRef = useRef<SVGSVGElement | null>(null);
-  const titleRef = useRef<HTMLInputElement | null>(null);
-  const bodyRef = useRef<HTMLTextAreaElement | null>(null);
-  const isDrawingRef = useRef(false);
+  // Unified Undo/Redo history for the current page
+  const [undoStack, setUndoStack] = useState<NotePage[]>([]);
+  const [redoStack, setRedoStack] = useState<NotePage[]>([]);
 
-  // Auto-resize body textarea
-  useEffect(() => {
-    if (bodyRef.current) {
-      bodyRef.current.style.height = 'auto';
-      bodyRef.current.style.height = `${bodyRef.current.scrollHeight}px`;
+  // Live drawing states (full-page ink overlay & inline sketch pad)
+  const [draftPagePoints, setDraftPagePoints] = useState<StrokePoint[]>([]);
+  const [draftSketchPoints, setDraftSketchPoints] = useState<StrokePoint[]>([]);
+
+  const pageOverlaySvgRef = useRef<SVGSVGElement | null>(null);
+  const sketchSvgRef = useRef<SVGSVGElement | null>(null);
+  const editorRef = useRef<HTMLDivElement | null>(null);
+  const lastLoadedPageKeyRef = useRef<string>('');
+  const isDrawingPageRef = useRef(false);
+  const isDrawingSketchRef = useRef(false);
+  const isErasingPageRef = useRef(false);
+  const isErasingSketchRef = useRef(false);
+  const eraseSnapshotPushedRef = useRef(false);
+  const lastTextUndoTimeRef = useRef<number>(0);
+
+  const pageStyle = page.textStyle || DEFAULT_TEXT_STYLE;
+  const pageStrokes = page.pageStrokes || [];
+
+  // Sync contentEditable HTML when switching pages or invoking Undo/Redo
+  const syncEditorDom = useCallback((targetPage: NotePage) => {
+    if (!editorRef.current) return;
+    const html = targetPage.bodyHtml ?? escapeHtml(targetPage.body || '');
+    if (editorRef.current.innerHTML !== html) {
+      editorRef.current.innerHTML = html;
     }
-  }, [page.body, page.id]);
+  }, []);
 
-  // Reset redo stack when changing page
   useEffect(() => {
-    setRedoStrokes([]);
-  }, [page.id]);
+    if (lastLoadedPageKeyRef.current !== page.id) {
+      lastLoadedPageKeyRef.current = page.id;
+      setUndoStack([]);
+      setRedoStack([]);
+      syncEditorDom(page);
+    }
+  }, [page, syncEditorDom]);
+
+  const commitPageChange = useCallback(
+    (nextPage: NotePage, recordUndo = true) => {
+      if (recordUndo) {
+        setUndoStack((prev) => [...prev.slice(-39), page]);
+        setRedoStack([]);
+      }
+      onUpdatePage(nextPage);
+    },
+    [page, onUpdatePage]
+  );
+
+  const handleUndo = () => {
+    if (undoStack.length === 0) return;
+    const previous = undoStack[undoStack.length - 1];
+    setUndoStack((prev) => prev.slice(0, -1));
+    setRedoStack((prev) => [...prev, page]);
+    onUpdatePage(previous);
+    syncEditorDom(previous);
+  };
+
+  const handleRedo = () => {
+    if (redoStack.length === 0) return;
+    const next = redoStack[redoStack.length - 1];
+    setRedoStack((prev) => prev.slice(0, -1));
+    setUndoStack((prev) => [...prev, page]);
+    onUpdatePage(next);
+    syncEditorDom(next);
+  };
 
   const sortedPages = [...notebook.pages].sort((a, b) => a.pageNumber - b.pageNumber);
   const currentIdx = sortedPages.findIndex((p) => p.id === page.id);
@@ -82,11 +188,83 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
     const order: Array<Exclude<PaperType, 'canvas'>> = ['dotted', 'lined', 'blank'];
     const idx = order.indexOf(page.paperType);
     const next = order[(idx + 1) % order.length];
-    onUpdatePage({ ...page, paperType: next });
+    commitPageChange({ ...page, paperType: next });
   };
 
+  // Rich text editor synchronization
+  const handleRichTextInput = () => {
+    if (!editorRef.current) return;
+    const html = editorRef.current.innerHTML;
+    const plain = editorRef.current.innerText || '';
+    const now = Date.now();
+    const shouldPushSnapshot = now - lastTextUndoTimeRef.current > 1000;
+    if (shouldPushSnapshot) {
+      lastTextUndoTimeRef.current = now;
+    }
+    commitPageChange(
+      {
+        ...page,
+        body: plain,
+        bodyHtml: html,
+      },
+      shouldPushSnapshot
+    );
+  };
+
+  const hasSelectionInEditor = (): boolean => {
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed || !editorRef.current) return false;
+    return editorRef.current.contains(sel.anchorNode);
+  };
+
+  const applyExecCommand = (command: string, value?: string) => {
+    if (!editorRef.current) return;
+    editorRef.current.focus();
+    document.execCommand(command, false, value);
+    handleRichTextInput();
+  };
+
+  const handleFontFamilyChange = (fontId: NoteFontFamily) => {
+    const fontMeta = FONT_FAMILIES.find((f) => f.id === fontId);
+    if (hasSelectionInEditor() && fontMeta) {
+      applyExecCommand('fontName', fontMeta.css);
+    }
+    commitPageChange({
+      ...page,
+      textStyle: { ...pageStyle, fontFamily: fontId },
+    });
+  };
+
+  const handleFontSizeChange = (sizeId: NoteFontSize) => {
+    if (hasSelectionInEditor()) {
+      const execSizeMap: Record<NoteFontSize, string> = {
+        sm: '2',
+        md: '3',
+        lg: '4',
+        xl: '6',
+      };
+      applyExecCommand('fontSize', execSizeMap[sizeId]);
+    }
+    commitPageChange({
+      ...page,
+      textStyle: { ...pageStyle, fontSize: sizeId },
+    });
+  };
+
+  const handleTextColorChange = (hex: string) => {
+    if (hasSelectionInEditor()) {
+      applyExecCommand('foreColor', hex);
+    } else {
+      commitPageChange({
+        ...page,
+        textStyle: { ...pageStyle, color: hex },
+      });
+    }
+  };
+
+  // Tags & Checklists
   const handleRemoveTag = (tagToRemove: string) => {
-    onUpdatePage({
+    commitPageChange({
       ...page,
       tags: page.tags.filter((t) => t !== tagToRemove),
     });
@@ -96,7 +274,7 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
     e.preventDefault();
     const cleaned = newTag.trim().replace(/^#/, '').toLowerCase();
     if (cleaned && !page.tags.includes(cleaned)) {
-      onUpdatePage({
+      commitPageChange({
         ...page,
         tags: [...page.tags, cleaned],
       });
@@ -106,7 +284,7 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
   };
 
   const handleToggleChecklist = (itemId: string) => {
-    onUpdatePage({
+    commitPageChange({
       ...page,
       checklist: page.checklist.map((item) =>
         item.id === itemId ? { ...item, checked: !item.checked } : item
@@ -115,16 +293,19 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
   };
 
   const handleEditChecklistText = (itemId: string, text: string) => {
-    onUpdatePage({
-      ...page,
-      checklist: page.checklist.map((item) =>
-        item.id === itemId ? { ...item, text } : item
-      ),
-    });
+    commitPageChange(
+      {
+        ...page,
+        checklist: page.checklist.map((item) =>
+          item.id === itemId ? { ...item, text } : item
+        ),
+      },
+      false
+    );
   };
 
   const handleRemoveChecklistItem = (itemId: string) => {
-    onUpdatePage({
+    commitPageChange({
       ...page,
       checklist: page.checklist.filter((item) => item.id !== itemId),
     });
@@ -139,87 +320,197 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
       text,
       checked: false,
     };
-    onUpdatePage({
+    commitPageChange({
       ...page,
       checklist: [...page.checklist, item],
     });
     setNewChecklistText('');
   };
 
-  const getSvgCoords = (e: React.PointerEvent<SVGSVGElement>) => {
-    const svg = svgRef.current;
-    if (!svg) return { x: 0, y: 0 };
-    const rect = svg.getBoundingClientRect();
-    const x = ((e.clientX - rect.left) / rect.width) * 180;
-    const y = ((e.clientY - rect.top) / rect.height) * 120;
-    return {
-      x: Math.round(x * 10) / 10,
-      y: Math.round(y * 10) / 10,
-    };
+  // --- Full-page Ink Overlay Handlers (viewBox 0 0 1000 1000, preserveAspectRatio="none") ---
+  const erasePageAtPoint = (pt: StrokePoint) => {
+    const hit = pageStrokes.some((s) => isPointNearStroke(pt, s, 26));
+    if (!hit) return;
+    const recordUndo = !eraseSnapshotPushedRef.current;
+    eraseSnapshotPushedRef.current = true;
+    commitPageChange(
+      {
+        ...page,
+        pageStrokes: pageStrokes.filter((s) => !isPointNearStroke(pt, s, 26)),
+      },
+      recordUndo
+    );
   };
 
-  const handlePointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
-    if (activeTool === 'text' || activeTool === 'eraser') return;
+  const handlePagePointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (activeTool === 'text') return;
+    e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
-    isDrawingRef.current = true;
-    const { x, y } = getSvgCoords(e);
-    setDraftPath(`M${x} ${y}`);
+    const pt = getNormalizedPointerCoords(
+      e.clientX,
+      e.clientY,
+      e.currentTarget,
+      1000,
+      1000
+    );
+
+    if (activeTool === 'eraser') {
+      isErasingPageRef.current = true;
+      eraseSnapshotPushedRef.current = false;
+      erasePageAtPoint(pt);
+      return;
+    }
+
+    isDrawingPageRef.current = true;
+    setDraftPagePoints([pt]);
   };
 
-  const handlePointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
-    if (!isDrawingRef.current || !draftPath) return;
-    const { x, y } = getSvgCoords(e);
-    setDraftPath((prev) => (prev ? `${prev} L${x} ${y}` : null));
+  const handlePagePointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (activeTool === 'eraser' && isErasingPageRef.current) {
+      e.preventDefault();
+      const pt = getNormalizedPointerCoords(
+        e.clientX,
+        e.clientY,
+        e.currentTarget,
+        1000,
+        1000
+      );
+      erasePageAtPoint(pt);
+      return;
+    }
+
+    if (!isDrawingPageRef.current) return;
+    e.preventDefault();
+    const pt = getNormalizedPointerCoords(
+      e.clientX,
+      e.clientY,
+      e.currentTarget,
+      1000,
+      1000
+    );
+    setDraftPagePoints((prev) => {
+      const last = prev[prev.length - 1];
+      if (last && Math.hypot(pt.x - last.x, pt.y - last.y) < 1.5) return prev;
+      return [...prev, pt];
+    });
   };
 
-  const handlePointerUp = () => {
-    if (!isDrawingRef.current || !draftPath) return;
-    isDrawingRef.current = false;
-    const isHighlighter = activeTool === 'highlighter';
+  const finishPageStroke = () => {
+    isErasingPageRef.current = false;
+    eraseSnapshotPushedRef.current = false;
+    if (!isDrawingPageRef.current) return;
+    isDrawingPageRef.current = false;
+    if (draftPagePoints.length === 0) return;
+
+    const isHL = activeTool === 'highlighter';
     const newStroke: StrokePath = {
-      id: `stroke-${Date.now()}`,
-      d: draftPath,
-      color: isHighlighter ? '#FDEEA8' : penColor,
-      width: isHighlighter ? 10 : 2.2,
-      opacity: isHighlighter ? 0.72 : 1,
-      isHighlighter,
+      id: `pstroke-${Date.now()}`,
+      d: buildSmoothPath(draftPagePoints),
+      points: draftPagePoints,
+      color: isHL ? highlighterColor : penColor,
+      width: isHL ? 18 : penThickness,
+      opacity: isHL ? 0.52 : 1,
+      isHighlighter: isHL,
     };
-    setDraftPath(null);
-    setRedoStrokes([]);
-    onUpdatePage({
+    setDraftPagePoints([]);
+    commitPageChange({
+      ...page,
+      pageStrokes: [...pageStrokes, newStroke],
+    });
+  };
+
+  // --- Inline Sketch Pad Handlers (viewBox 0 0 180 120) ---
+  const eraseSketchAtPoint = (pt: StrokePoint) => {
+    const hit = page.sketchStrokes.some((s) => isPointNearStroke(pt, s, 11));
+    if (!hit) return;
+    const recordUndo = !eraseSnapshotPushedRef.current;
+    eraseSnapshotPushedRef.current = true;
+    commitPageChange(
+      {
+        ...page,
+        sketchStrokes: page.sketchStrokes.filter(
+          (s) => !isPointNearStroke(pt, s, 11)
+        ),
+      },
+      recordUndo
+    );
+  };
+
+  const handleSketchPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (activeTool === 'text') return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const pt = getNormalizedPointerCoords(
+      e.clientX,
+      e.clientY,
+      e.currentTarget,
+      180,
+      120
+    );
+
+    if (activeTool === 'eraser') {
+      isErasingSketchRef.current = true;
+      eraseSnapshotPushedRef.current = false;
+      eraseSketchAtPoint(pt);
+      return;
+    }
+
+    isDrawingSketchRef.current = true;
+    setDraftSketchPoints([pt]);
+  };
+
+  const handleSketchPointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (activeTool === 'eraser' && isErasingSketchRef.current) {
+      e.preventDefault();
+      const pt = getNormalizedPointerCoords(
+        e.clientX,
+        e.clientY,
+        e.currentTarget,
+        180,
+        120
+      );
+      eraseSketchAtPoint(pt);
+      return;
+    }
+
+    if (!isDrawingSketchRef.current) return;
+    e.preventDefault();
+    const pt = getNormalizedPointerCoords(
+      e.clientX,
+      e.clientY,
+      e.currentTarget,
+      180,
+      120
+    );
+    setDraftSketchPoints((prev) => {
+      const last = prev[prev.length - 1];
+      if (last && Math.hypot(pt.x - last.x, pt.y - last.y) < 0.8) return prev;
+      return [...prev, pt];
+    });
+  };
+
+  const finishSketchStroke = () => {
+    isErasingSketchRef.current = false;
+    eraseSnapshotPushedRef.current = false;
+    if (!isDrawingSketchRef.current) return;
+    isDrawingSketchRef.current = false;
+    if (draftSketchPoints.length === 0) return;
+
+    const isHL = activeTool === 'highlighter';
+    const newStroke: StrokePath = {
+      id: `sstroke-${Date.now()}`,
+      d: buildSmoothPath(draftSketchPoints),
+      points: draftSketchPoints,
+      color: isHL ? highlighterColor : penColor,
+      width: isHL ? 10 : penThickness,
+      opacity: isHL ? 0.6 : 1,
+      isHighlighter: isHL,
+    };
+    setDraftSketchPoints([]);
+    commitPageChange({
       ...page,
       sketchStrokes: [...page.sketchStrokes, newStroke],
-    });
-  };
-
-  const handleEraseStroke = (strokeId: string) => {
-    if (activeTool !== 'eraser') return;
-    const target = page.sketchStrokes.find((s) => s.id === strokeId);
-    if (!target) return;
-    setRedoStrokes((prev) => [...prev, target]);
-    onUpdatePage({
-      ...page,
-      sketchStrokes: page.sketchStrokes.filter((s) => s.id !== strokeId),
-    });
-  };
-
-  const handleUndo = () => {
-    if (page.sketchStrokes.length === 0) return;
-    const last = page.sketchStrokes[page.sketchStrokes.length - 1];
-    setRedoStrokes((prev) => [...prev, last]);
-    onUpdatePage({
-      ...page,
-      sketchStrokes: page.sketchStrokes.slice(0, -1),
-    });
-  };
-
-  const handleRedo = () => {
-    if (redoStrokes.length === 0) return;
-    const restored = redoStrokes[redoStrokes.length - 1];
-    setRedoStrokes((prev) => prev.slice(0, -1));
-    onUpdatePage({
-      ...page,
-      sketchStrokes: [...page.sketchStrokes, restored],
     });
   };
 
@@ -233,24 +524,30 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
         return;
       }
     } catch {
-      // Fallback to opening backup/export modal
+      // Fallback
     }
     onOpenBackupModal();
   };
 
   const paperMeta = PAPER_LABELS[page.paperType];
+  const activeFontCss =
+    FONT_FAMILIES.find((f) => f.id === pageStyle.fontFamily)?.css ||
+    'var(--font-body)';
+  const activeSizePx =
+    FONT_SIZES.find((s) => s.id === pageStyle.fontSize)?.px || '17px';
+  const isInkMode = activeTool !== 'text';
 
   return (
     <div className="min-h-screen flex flex-col bg-light-surface-container text-light-on-surface">
       {/* Contextual Editor Top Bar */}
-      <header className="sticky top-0 z-20 bg-light-surface border-b border-light-outline-variant px-4 sm:px-6 py-3 no-print">
+      <header className="sticky top-0 z-30 bg-light-surface border-b border-light-outline-variant px-4 sm:px-6 py-3 no-print">
         <div className="max-w-4xl mx-auto flex flex-wrap items-center justify-between gap-3 sm:gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={onBackToShelf}
               aria-label="Retour à l'étagère"
-              className="inline-flex items-center justify-center w-11 h-11 rounded-full bg-light-surface-container-low text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container-high active:scale-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-light-primary transition-all shrink-0"
+              className="inline-flex items-center justify-center w-11 h-11 rounded-full bg-light-surface-container-low text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container-high active:scale-95 transition-all shrink-0"
             >
               <span className="material-symbols-outlined text-[20px]">arrow_back</span>
             </button>
@@ -344,11 +641,23 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
 
             <button
               type="button"
+              onClick={onDeletePage}
+              title="Supprimer cette fiche"
+              aria-label="Supprimer cette fiche"
+              className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-light-surface-container-low text-light-on-surface-variant border border-light-outline-variant hover:border-light-error hover:text-light-error transition-colors"
+            >
+              <span className="material-symbols-outlined text-[19px]">
+                delete_outline
+              </span>
+            </button>
+
+            <button
+              type="button"
               onClick={handleShareNote}
               aria-label="Copier ou exporter la page"
-              className="inline-flex items-center justify-center w-11 h-11 rounded-full bg-light-surface-container-low text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container-high transition-colors relative"
+              className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-light-surface-container-low text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container-high transition-colors"
             >
-              <span className="material-symbols-outlined text-[20px]">
+              <span className="material-symbols-outlined text-[19px]">
                 {copiedNotice ? 'check' : 'share'}
               </span>
             </button>
@@ -356,10 +665,269 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
         </div>
       </header>
 
+      {/* Contextual Sub-Toolbar: Typography & Formatting OR Stylus/Highlighter/Eraser Options */}
+      <div className="bg-light-surface-container-low border-b border-light-outline-variant px-4 sm:px-6 py-2 no-print">
+        <div className="max-w-3xl mx-auto flex flex-wrap items-center justify-between gap-2">
+          {activeTool === 'text' ? (
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 w-full">
+              {/* Font family */}
+              <select
+                aria-label="Police d'écriture"
+                value={pageStyle.fontFamily}
+                onChange={(e) =>
+                  handleFontFamilyChange(e.target.value as NoteFontFamily)
+                }
+                className="h-9 px-2.5 rounded-md bg-light-surface-container-lowest border border-light-outline-variant font-label text-label-sm text-light-on-surface focus:outline-none focus:border-light-primary"
+              >
+                {FONT_FAMILIES.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.label}
+                  </option>
+                ))}
+              </select>
+
+              {/* Font size */}
+              <select
+                aria-label="Taille du texte"
+                value={pageStyle.fontSize}
+                onChange={(e) =>
+                  handleFontSizeChange(e.target.value as NoteFontSize)
+                }
+                className="h-9 px-2.5 rounded-md bg-light-surface-container-lowest border border-light-outline-variant font-label text-label-sm text-light-on-surface focus:outline-none focus:border-light-primary"
+              >
+                {FONT_SIZES.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.label}
+                  </option>
+                ))}
+              </select>
+
+              <div className="w-px h-5 bg-light-outline-variant mx-0.5 hidden sm:block" />
+
+              {/* Inline Styles */}
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => applyExecCommand('bold')}
+                aria-label="Gras"
+                title="Gras"
+                className="w-9 h-9 rounded-md inline-flex items-center justify-center bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface hover:border-light-primary"
+              >
+                <span className="material-symbols-outlined text-[18px]">
+                  format_bold
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => applyExecCommand('italic')}
+                aria-label="Italique"
+                title="Italique"
+                className="w-9 h-9 rounded-md inline-flex items-center justify-center bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface hover:border-light-primary"
+              >
+                <span className="material-symbols-outlined text-[18px]">
+                  format_italic
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => applyExecCommand('underline')}
+                aria-label="Souligner"
+                title="Souligner"
+                className="w-9 h-9 rounded-md inline-flex items-center justify-center bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface hover:border-light-primary"
+              >
+                <span className="material-symbols-outlined text-[18px]">
+                  format_underlined
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => applyExecCommand('strikeThrough')}
+                aria-label="Barrer"
+                title="Barrer"
+                className="w-9 h-9 rounded-md inline-flex items-center justify-center bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface hover:border-light-primary"
+              >
+                <span className="material-symbols-outlined text-[18px]">
+                  strikethrough_s
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => applyExecCommand('hiliteColor', '#FDEEA8')}
+                aria-label="Surligner la sélection"
+                title="Surligner la sélection"
+                className="w-9 h-9 rounded-md inline-flex items-center justify-center bg-sticky-butter border border-light-outline-variant text-light-on-surface hover:border-light-primary"
+              >
+                <span className="material-symbols-outlined text-[18px]">
+                  ink_highlighter
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() =>
+                  commitPageChange({
+                    ...page,
+                    textStyle: {
+                      ...pageStyle,
+                      textAlign:
+                        pageStyle.textAlign === 'center' ? 'left' : 'center',
+                    },
+                  })
+                }
+                aria-label="Alignement du texte"
+                title="Centrer / Aligner à gauche"
+                className="w-9 h-9 rounded-md inline-flex items-center justify-center bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface hover:border-light-primary"
+              >
+                <span className="material-symbols-outlined text-[18px]">
+                  {pageStyle.textAlign === 'center'
+                    ? 'format_align_center'
+                    : 'format_align_left'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => applyExecCommand('removeFormat')}
+                aria-label="Effacer la mise en forme"
+                title="Effacer la mise en forme"
+                className="w-9 h-9 rounded-md inline-flex items-center justify-center bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface-variant hover:border-light-primary"
+              >
+                <span className="material-symbols-outlined text-[18px]">
+                  format_clear
+                </span>
+              </button>
+
+              <div className="flex items-center gap-1.5 ml-auto pl-1">
+                {TEXT_COLORS.map((c) => (
+                  <button
+                    key={c.hex}
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => handleTextColorChange(c.hex)}
+                    aria-label={`Couleur ${c.label}`}
+                    title={c.label}
+                    className={`w-6 h-6 rounded-full border border-light-outline-variant transition-transform ${
+                      pageStyle.color === c.hex
+                        ? 'ring-2 ring-light-primary ring-offset-1 scale-105'
+                        : 'hover:scale-105'
+                    }`}
+                    style={{ backgroundColor: c.hex }}
+                  />
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-2 w-full">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-label text-label-sm text-light-primary">
+                  {activeTool === 'pen'
+                    ? 'Mode Stylo — dessinez sur la page'
+                    : activeTool === 'highlighter'
+                      ? 'Mode Surligneur — tracez sur la page'
+                      : 'Mode Gomme — glissez sur un trait pour effacer'}
+                </span>
+
+                {activeTool === 'pen' && (
+                  <div className="flex items-center gap-1.5">
+                    {PEN_COLORS.map((c) => (
+                      <button
+                        key={c.hex}
+                        type="button"
+                        onClick={() => setPenColor(c.hex)}
+                        aria-label={c.label}
+                        className={`w-6 h-6 rounded-full border border-light-outline-variant ${
+                          penColor === c.hex
+                            ? 'ring-2 ring-light-primary ring-offset-1'
+                            : ''
+                        }`}
+                        style={{ backgroundColor: c.hex }}
+                      />
+                    ))}
+                    <div className="flex items-center gap-1 ml-1">
+                      {[
+                        { w: 1.8, label: 'Fin' },
+                        { w: 2.5, label: 'Moyen' },
+                        { w: 4.5, label: 'Épais' },
+                      ].map((t) => (
+                        <button
+                          key={t.w}
+                          type="button"
+                          onClick={() => setPenThickness(t.w)}
+                          className={`px-2 py-1 rounded text-label-sm font-label border ${
+                            penThickness === t.w
+                              ? 'bg-light-primary text-light-on-primary border-light-primary'
+                              : 'bg-light-surface-container-lowest text-light-on-surface border-light-outline-variant'
+                          }`}
+                        >
+                          {t.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {activeTool === 'highlighter' && (
+                  <div className="flex items-center gap-1.5">
+                    {HIGHLIGHTER_COLORS.map((c) => (
+                      <button
+                        key={c.hex}
+                        type="button"
+                        onClick={() => setHighlighterColor(c.hex)}
+                        aria-label={c.label}
+                        className={`w-6 h-6 rounded-full border border-light-outline-variant ${
+                          highlighterColor === c.hex
+                            ? 'ring-2 ring-light-primary ring-offset-1'
+                            : ''
+                        }`}
+                        style={{ backgroundColor: c.hex }}
+                      />
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2">
+                {(pageStrokes.length > 0 || page.sketchStrokes.length > 0) && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      commitPageChange({
+                        ...page,
+                        pageStrokes: [],
+                      })
+                    }
+                    className="px-3 py-1.5 rounded-full bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface-variant hover:text-light-error font-label text-label-sm"
+                  >
+                    Effacer l&apos;encre de la page
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setActiveTool('text')}
+                  className="px-3 py-1.5 rounded-full bg-light-primary text-light-on-primary font-label text-label-sm"
+                >
+                  Revenir au texte
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
       {/* Paper Writing Surface */}
       <main className="flex-1 px-4 sm:px-6 py-6 sm:py-8 pb-28">
         <article
-          className={`max-w-3xl mx-auto rounded-lg bg-light-surface-container-lowest border border-light-outline-variant shadow-sm p-6 sm:p-10 flex flex-col gap-6 ${
+          className={`relative max-w-3xl mx-auto rounded-lg bg-light-surface-container-lowest border border-light-outline-variant shadow-sm p-6 sm:p-10 flex flex-col gap-6 ${
             page.paperType === 'dotted'
               ? 'dot-paper'
               : page.paperType === 'lined'
@@ -367,6 +935,51 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
                 : ''
           }`}
         >
+          {/* Full-page transparent stylus / highlighter / eraser SVG overlay */}
+          <svg
+            ref={pageOverlaySvgRef}
+            viewBox="0 0 1000 1000"
+            preserveAspectRatio="none"
+            onPointerDown={handlePagePointerDown}
+            onPointerMove={handlePagePointerMove}
+            onPointerUp={finishPageStroke}
+            onPointerCancel={finishPageStroke}
+            onPointerLeave={finishPageStroke}
+            style={{ touchAction: isInkMode ? 'none' : 'auto' }}
+            className={`absolute inset-0 w-full h-full z-20 rounded-lg select-none ${
+              isInkMode
+                ? activeTool === 'eraser'
+                  ? 'pointer-events-auto cursor-cell touch-none'
+                  : 'pointer-events-auto cursor-crosshair touch-none'
+                : 'pointer-events-none'
+            }`}
+            fill="none"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            {pageStrokes.map((s) => (
+              <path
+                key={s.id}
+                d={s.d}
+                stroke={s.color}
+                strokeWidth={s.width}
+                strokeOpacity={s.opacity ?? 1}
+                vectorEffect="non-scaling-stroke"
+              />
+            ))}
+            {draftPagePoints.length > 0 && (
+              <path
+                d={buildSmoothPath(draftPagePoints)}
+                stroke={
+                  activeTool === 'highlighter' ? highlighterColor : penColor
+                }
+                strokeWidth={activeTool === 'highlighter' ? 18 : penThickness}
+                strokeOpacity={activeTool === 'highlighter' ? 0.52 : 1}
+                vectorEffect="non-scaling-stroke"
+              />
+            )}
+          </svg>
+
           {/* Metadata & Tags */}
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-light-outline-variant pb-4">
             <span className="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">
@@ -418,24 +1031,39 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
             </div>
           </div>
 
-          {/* Editable Note Title & Intro */}
+          {/* Editable Note Title & Rich-Text Body */}
           <div className="flex flex-col gap-3">
             <input
-              ref={titleRef}
               type="text"
               value={page.title}
-              onChange={(e) => onUpdatePage({ ...page, title: e.target.value })}
+              onChange={(e) => {
+                const now = Date.now();
+                const push = now - lastTextUndoTimeRef.current > 1000;
+                if (push) lastTextUndoTimeRef.current = now;
+                commitPageChange({ ...page, title: e.target.value }, push);
+              }}
               aria-label="Titre de la note"
+              placeholder="Titre de la fiche..."
               className="w-full bg-transparent border-0 p-0 font-display text-display-lg-mobile sm:text-display-lg text-light-on-surface focus:outline-none focus:ring-0"
             />
-            <textarea
-              ref={bodyRef}
-              rows={2}
-              value={page.body}
-              onChange={(e) => onUpdatePage({ ...page, body: e.target.value })}
+
+            <div
+              ref={editorRef}
+              contentEditable={activeTool === 'text'}
+              suppressContentEditableWarning
+              onInput={handleRichTextInput}
+              role="textbox"
+              aria-multiline="true"
               aria-label="Contenu de la note"
-              placeholder="Commencez à écrire sur la feuille..."
-              className="w-full resize-none bg-transparent border-0 p-0 font-body text-body-lg text-light-on-surface-variant max-w-prose focus:outline-none focus:ring-0"
+              data-placeholder="Commencez à écrire sur la feuille..."
+              style={{
+                fontFamily: activeFontCss,
+                fontSize: activeSizePx,
+                color: pageStyle.color,
+                textAlign: pageStyle.textAlign,
+                lineHeight: 1.6,
+              }}
+              className="w-full min-h-[110px] bg-transparent border-0 p-0 max-w-prose focus:outline-none empty:before:content-[attr(data-placeholder)] empty:before:text-light-outline"
             />
           </div>
 
@@ -448,7 +1076,7 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
               type="text"
               value={page.checklistTitle || 'Ingrédients'}
               onChange={(e) =>
-                onUpdatePage({ ...page, checklistTitle: e.target.value })
+                commitPageChange({ ...page, checklistTitle: e.target.value }, false)
               }
               aria-label="Titre de la liste"
               className="bg-transparent border-0 p-0 font-title text-title-md text-light-on-surface focus:outline-none focus:ring-0"
@@ -456,7 +1084,7 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
 
             <ul className="flex flex-col gap-2.5">
               {page.checklist.map((item) => (
-                <li key={item.id} className="group flex items-center gap-3">
+                <li key={item.id} className="flex items-center gap-3">
                   <button
                     type="button"
                     onClick={() => handleToggleChecklist(item.id)}
@@ -491,7 +1119,7 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
                     type="button"
                     onClick={() => handleRemoveChecklistItem(item.id)}
                     aria-label="Supprimer l'élément"
-                    className="opacity-0 group-hover:opacity-100 focus:opacity-100 inline-flex items-center justify-center w-7 h-7 rounded-full text-light-on-surface-variant hover:bg-light-surface-container-highest transition-opacity no-print"
+                    className="inline-flex items-center justify-center w-8 h-8 rounded-full text-light-on-surface-variant hover:text-light-error hover:bg-light-surface-container-highest transition-colors no-print"
                   >
                     <span className="material-symbols-outlined text-[16px]">close</span>
                   </button>
@@ -527,43 +1155,18 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
           {/* Inline Stylus Sketch Block */}
           <figure className="flex flex-col sm:flex-row sm:items-center justify-between gap-5 p-5 rounded-md bg-light-surface-container-low border border-light-outline-variant">
             <div className="flex flex-col gap-2 flex-1">
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-label text-label-sm text-light-tertiary">
-                  Croquis au stylet
-                </span>
-                {activeTool !== 'text' && (
-                  <div className="flex items-center gap-1.5 no-print">
-                    {activeTool === 'pen' &&
-                      PEN_COLORS.map((c) => (
-                        <button
-                          key={c.hex}
-                          type="button"
-                          onClick={() => setPenColor(c.hex)}
-                          aria-label={c.label}
-                          className={`w-4 h-4 rounded-full border border-light-outline-variant ${
-                            penColor === c.hex
-                              ? 'ring-2 ring-light-primary ring-offset-1'
-                              : ''
-                          }`}
-                          style={{ backgroundColor: c.hex }}
-                        />
-                      ))}
-                    <span className="font-mono text-mono-sm text-light-primary ml-1">
-                      {activeTool === 'pen'
-                        ? 'Tracé actif'
-                        : activeTool === 'highlighter'
-                          ? 'Surligneur'
-                          : 'Gomme (cliquer un trait)'}
-                    </span>
-                  </div>
-                )}
-              </div>
+              <span className="font-label text-label-sm text-light-tertiary">
+                Croquis au stylet
+              </span>
 
               <textarea
                 rows={2}
                 value={page.sketchCaption || ''}
                 onChange={(e) =>
-                  onUpdatePage({ ...page, sketchCaption: e.target.value })
+                  commitPageChange(
+                    { ...page, sketchCaption: e.target.value },
+                    false
+                  )
                 }
                 placeholder="Légende du croquis..."
                 className="w-full resize-none bg-transparent border-0 p-0 font-body text-body-md text-light-on-surface focus:outline-none focus:ring-0"
@@ -572,24 +1175,26 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
 
             {/* Interactive SVG Botanical / Freehand Sketch Canvas */}
             <div
-              className={`relative rounded-md bg-light-surface-container-lowest border shrink-0 overflow-hidden ${
-                activeTool !== 'text'
+              className={`relative z-30 rounded-md bg-light-surface-container-lowest border shrink-0 overflow-hidden ${
+                isInkMode
                   ? 'border-light-primary ring-2 ring-light-primary/20'
                   : 'border-light-outline-variant'
               }`}
             >
               <svg
-                ref={svgRef}
+                ref={sketchSvgRef}
                 viewBox="0 0 180 120"
-                onPointerDown={handlePointerDown}
-                onPointerMove={handlePointerMove}
-                onPointerUp={handlePointerUp}
-                onPointerLeave={handlePointerUp}
-                className={`w-56 h-36 sm:w-48 sm:h-32 touch-none select-none ${
+                onPointerDown={handleSketchPointerDown}
+                onPointerMove={handleSketchPointerMove}
+                onPointerUp={finishSketchStroke}
+                onPointerCancel={finishSketchStroke}
+                onPointerLeave={finishSketchStroke}
+                style={{ touchAction: isInkMode ? 'none' : 'auto' }}
+                className={`w-60 h-40 sm:w-52 sm:h-36 select-none ${
                   activeTool === 'pen' || activeTool === 'highlighter'
-                    ? 'cursor-crosshair'
+                    ? 'cursor-crosshair touch-none'
                     : activeTool === 'eraser'
-                      ? 'cursor-pointer'
+                      ? 'cursor-cell touch-none'
                       : 'cursor-default'
                 }`}
                 fill="none"
@@ -604,24 +1209,20 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
                     stroke={stroke.color}
                     strokeWidth={stroke.width}
                     strokeOpacity={stroke.opacity ?? 1}
-                    onClick={() => handleEraseStroke(stroke.id)}
-                    className={
-                      activeTool === 'eraser'
-                        ? 'hover:opacity-35 transition-opacity'
-                        : ''
-                    }
                   />
                 ))}
-                {draftPath && (
+                {draftSketchPoints.length > 0 && (
                   <path
-                    d={draftPath}
-                    stroke={activeTool === 'highlighter' ? '#FDEEA8' : penColor}
-                    strokeWidth={activeTool === 'highlighter' ? 10 : 2.2}
-                    strokeOpacity={activeTool === 'highlighter' ? 0.72 : 1}
+                    d={buildSmoothPath(draftSketchPoints)}
+                    stroke={
+                      activeTool === 'highlighter' ? highlighterColor : penColor
+                    }
+                    strokeWidth={activeTool === 'highlighter' ? 10 : penThickness}
+                    strokeOpacity={activeTool === 'highlighter' ? 0.6 : 1}
                   />
                 )}
               </svg>
-              {page.sketchStrokes.length === 0 && !draftPath && (
+              {page.sketchStrokes.length === 0 && draftSketchPoints.length === 0 && (
                 <button
                   type="button"
                   onClick={() => setActiveTool('pen')}
@@ -636,13 +1237,13 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
       </main>
 
       {/* Floating Stylus & Formatting Dock */}
-      <div className="sticky bottom-6 z-20 flex justify-center px-6 pointer-events-none no-print">
-        <div className="pointer-events-auto inline-flex items-center gap-1.5 px-3 py-2 rounded-full bg-light-surface-container-lowest border border-light-outline-variant shadow-lg">
+      <div className="sticky bottom-6 z-30 flex justify-center px-4 sm:px-6 pointer-events-none no-print">
+        <div className="pointer-events-auto inline-flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-2 rounded-full bg-light-surface-container-lowest border border-light-outline-variant shadow-lg">
           <button
             type="button"
             onClick={() => {
               setActiveTool('text');
-              bodyRef.current?.focus();
+              editorRef.current?.focus();
             }}
             aria-label="Mode texte"
             title="Mode texte"
@@ -699,7 +1300,7 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
             <span className="material-symbols-outlined text-[20px]">ink_eraser</span>
           </button>
 
-          <div className="w-px h-6 bg-light-outline-variant mx-1" />
+          <div className="w-px h-6 bg-light-outline-variant mx-0.5 sm:mx-1" />
 
           <button
             type="button"
@@ -709,7 +1310,7 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
                 text: 'Nouvel élément',
                 checked: false,
               };
-              onUpdatePage({
+              commitPageChange({
                 ...page,
                 checklist: [...page.checklist, item],
               });
@@ -724,9 +1325,9 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
           <button
             type="button"
             onClick={handleUndo}
-            disabled={page.sketchStrokes.length === 0}
-            aria-label="Annuler le dernier trait"
-            title="Annuler le dernier trait"
+            disabled={undoStack.length === 0}
+            aria-label="Annuler la dernière écriture"
+            title="Annuler la dernière écriture"
             className="inline-flex items-center justify-center w-11 h-11 rounded-full text-light-on-surface-variant hover:bg-light-surface-container disabled:opacity-35 transition-colors"
           >
             <span className="material-symbols-outlined text-[20px]">undo</span>
@@ -735,9 +1336,9 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
           <button
             type="button"
             onClick={handleRedo}
-            disabled={redoStrokes.length === 0}
-            aria-label="Rétablir le trait"
-            title="Rétablir le trait"
+            disabled={redoStack.length === 0}
+            aria-label="Rétablir"
+            title="Rétablir"
             className="inline-flex items-center justify-center w-11 h-11 rounded-full text-light-on-surface-variant hover:bg-light-surface-container disabled:opacity-35 transition-colors"
           >
             <span className="material-symbols-outlined text-[20px]">redo</span>

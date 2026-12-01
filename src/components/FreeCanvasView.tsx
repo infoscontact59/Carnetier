@@ -1,11 +1,17 @@
-import React, { useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   BoardCard,
   Notebook,
   NotebookMode,
   StickyColor,
   StrokePath,
+  StrokePoint,
 } from '../types';
+import {
+  buildSmoothPath,
+  getNormalizedPointerCoords,
+  isPointNearStroke,
+} from '../utils/ink';
 
 interface FreeCanvasViewProps {
   notebook: Notebook;
@@ -23,6 +29,19 @@ const STICKY_BG: Record<StickyColor, string> = {
   blush: 'bg-sticky-blush',
 };
 
+const PEN_COLORS = [
+  { hex: '#98391D', label: 'Terre cuite' },
+  { hex: '#2F5D50', label: 'Vert sauge' },
+  { hex: '#00616B', label: 'Bleu pétrole' },
+  { hex: '#241916', label: 'Encre brune' },
+];
+
+const HIGHLIGHTER_COLORS = [
+  { hex: '#FDEEA8', label: 'Jaune beurre' },
+  { hex: '#D8EFE4', label: 'Vert menthe' },
+  { hex: '#FADCD4', label: 'Rose pêche' },
+];
+
 export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
   notebook,
   onBackToShelf,
@@ -32,10 +51,16 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
 }) => {
   const [zoom, setZoom] = useState<number>(100);
   const [tool, setTool] = useState<CanvasTool>('move');
-  const [draftBoardPath, setDraftBoardPath] = useState<string | null>(null);
-  const [draftSketchPath, setDraftSketchPath] = useState<string | null>(null);
+  const [penColor, setPenColor] = useState<string>('#98391D');
+  const [highlighterColor, setHighlighterColor] = useState<string>('#FDEEA8');
+
+  const [draftBoardPoints, setDraftBoardPoints] = useState<StrokePoint[]>([]);
+  const [draftSketchPoints, setDraftSketchPoints] = useState<StrokePoint[]>([]);
   const [activeSketchCardId, setActiveSketchCardId] = useState<string | null>(null);
   const [draggingCardId, setDraggingCardId] = useState<string | null>(null);
+
+  const [undoStack, setUndoStack] = useState<Notebook[]>([]);
+  const [redoStack, setRedoStack] = useState<Notebook[]>([]);
 
   const dragOriginRef = useRef<{
     startX: number;
@@ -44,20 +69,66 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
     origY: number;
   } | null>(null);
   const boardSvgRef = useRef<SVGSVGElement | null>(null);
-  const sketchSvgRef = useRef<SVGSVGElement | null>(null);
   const isDrawingBoardRef = useRef(false);
+  const isErasingBoardRef = useRef(false);
   const isDrawingSketchRef = useRef(false);
+  const isErasingSketchRef = useRef(false);
+  const eraseSnapshotPushedRef = useRef(false);
+  const dragSnapshotPushedRef = useRef(false);
+  const lastNotebookIdRef = useRef<string>(notebook.id);
+
+  useEffect(() => {
+    if (lastNotebookIdRef.current !== notebook.id) {
+      lastNotebookIdRef.current = notebook.id;
+      setUndoStack([]);
+      setRedoStack([]);
+    }
+  }, [notebook.id]);
+
+  const commitNotebook = useCallback(
+    (next: Notebook, recordUndo = true) => {
+      if (recordUndo) {
+        setUndoStack((prev) => [...prev.slice(-39), notebook]);
+        setRedoStack([]);
+      }
+      onUpdateNotebook(next);
+    },
+    [notebook, onUpdateNotebook]
+  );
+
+  const handleUndo = () => {
+    if (undoStack.length === 0) return;
+    const prev = undoStack[undoStack.length - 1];
+    setUndoStack((s) => s.slice(0, -1));
+    setRedoStack((s) => [...s, notebook]);
+    onUpdateNotebook(prev);
+  };
+
+  const handleRedo = () => {
+    if (redoStack.length === 0) return;
+    const next = redoStack[redoStack.length - 1];
+    setRedoStack((s) => s.slice(0, -1));
+    setUndoStack((s) => [...s, notebook]);
+    onUpdateNotebook(next);
+  };
 
   const leftCards = notebook.boardCards.filter((c) => c.column === 'left');
   const rightCards = notebook.boardCards.filter((c) => c.column === 'right');
 
-  const updateCard = (cardId: string, updater: (c: BoardCard) => BoardCard) => {
-    onUpdateNotebook({
-      ...notebook,
-      boardCards: notebook.boardCards.map((c) =>
-        c.id === cardId ? updater(c) : c
-      ),
-    });
+  const updateCard = (
+    cardId: string,
+    updater: (c: BoardCard) => BoardCard,
+    recordUndo = true
+  ) => {
+    commitNotebook(
+      {
+        ...notebook,
+        boardCards: notebook.boardCards.map((c) =>
+          c.id === cardId ? updater(c) : c
+        ),
+      },
+      recordUndo
+    );
   };
 
   const handleToggleCardChecklist = (cardId: string, itemId: string) => {
@@ -67,6 +138,14 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
         it.id === itemId ? { ...it, checked: !it.checked } : it
       ),
     }));
+  };
+
+  const handleCycleStickyColor = (cardId: string) => {
+    const order: StickyColor[] = ['butter', 'mint', 'blush'];
+    updateCard(cardId, (card) => {
+      const idx = order.indexOf(card.color || 'butter');
+      return { ...card, color: order[(idx + 1) % order.length] };
+    });
   };
 
   const handleAddSticky = () => {
@@ -87,7 +166,7 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
       column: nextCol,
     };
     setTool('move');
-    onUpdateNotebook({
+    commitNotebook({
       ...notebook,
       boardCards: [...notebook.boardCards, newCard],
     });
@@ -106,14 +185,14 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
       column: nextCol,
     };
     setTool('move');
-    onUpdateNotebook({
+    commitNotebook({
       ...notebook,
       boardCards: [...notebook.boardCards, newCard],
     });
   };
 
   const handleDeleteCard = (cardId: string) => {
-    onUpdateNotebook({
+    commitNotebook({
       ...notebook,
       boardCards: notebook.boardCards.filter((c) => c.id !== cardId),
     });
@@ -122,7 +201,7 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
   const handleResetView = () => {
     setZoom(100);
     setTool('move');
-    onUpdateNotebook({
+    commitNotebook({
       ...notebook,
       boardCards: notebook.boardCards.map((c) => ({ ...c, x: 0, y: 0 })),
     });
@@ -132,9 +211,13 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
   const startDragCard = (e: React.PointerEvent, card: BoardCard) => {
     if (tool !== 'move') return;
     const tag = (e.target as HTMLElement).tagName.toLowerCase();
-    if (['input', 'textarea', 'button', 'svg', 'path'].includes(tag)) return;
+    if (['input', 'textarea', 'button', 'svg', 'path', 'span'].includes(tag)) {
+      if ((e.target as HTMLElement).closest('button')) return;
+      if (['input', 'textarea', 'button', 'svg', 'path'].includes(tag)) return;
+    }
     e.currentTarget.setPointerCapture(e.pointerId);
     setDraggingCardId(card.id);
+    dragSnapshotPushedRef.current = false;
     dragOriginRef.current = {
       startX: e.clientX,
       startY: e.clientY,
@@ -149,71 +232,117 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
     const dx = (e.clientX - dragOriginRef.current.startX) / scale;
     const dy = (e.clientY - dragOriginRef.current.startY) / scale;
     const { origX, origY } = dragOriginRef.current;
-    updateCard(cardId, (c) => ({
-      ...c,
-      x: Math.round(origX + dx),
-      y: Math.round(origY + dy),
-    }));
+    const recordUndo = !dragSnapshotPushedRef.current;
+    dragSnapshotPushedRef.current = true;
+    updateCard(
+      cardId,
+      (c) => ({
+        ...c,
+        x: Math.round(origX + dx),
+        y: Math.round(origY + dy),
+      }),
+      recordUndo
+    );
   };
 
   const endDragCard = () => {
     setDraggingCardId(null);
     dragOriginRef.current = null;
+    dragSnapshotPushedRef.current = false;
   };
 
-  // Board-level stylus drawing
-  const getBoardCoords = (e: React.PointerEvent<SVGSVGElement>) => {
-    const svg = boardSvgRef.current;
-    if (!svg) return { x: 0, y: 0 };
-    const rect = svg.getBoundingClientRect();
-    return {
-      x: Math.round(((e.clientX - rect.left) / rect.width) * 1000),
-      y: Math.round(((e.clientY - rect.top) / rect.height) * 650),
-    };
+  // Board-level stylus drawing & erasing (viewBox 0 0 1000 1000, preserveAspectRatio="none")
+  const eraseBoardAtPoint = (pt: StrokePoint) => {
+    const hit = notebook.boardStrokes.some((s) => isPointNearStroke(pt, s, 26));
+    if (!hit) return;
+    const recordUndo = !eraseSnapshotPushedRef.current;
+    eraseSnapshotPushedRef.current = true;
+    commitNotebook(
+      {
+        ...notebook,
+        boardStrokes: notebook.boardStrokes.filter(
+          (s) => !isPointNearStroke(pt, s, 26)
+        ),
+      },
+      recordUndo
+    );
   };
 
   const handleBoardPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
-    if (tool === 'move' || tool === 'eraser') return;
+    if (tool === 'move') return;
+    e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
+    const pt = getNormalizedPointerCoords(
+      e.clientX,
+      e.clientY,
+      e.currentTarget,
+      1000,
+      1000
+    );
+
+    if (tool === 'eraser') {
+      isErasingBoardRef.current = true;
+      eraseSnapshotPushedRef.current = false;
+      eraseBoardAtPoint(pt);
+      return;
+    }
+
     isDrawingBoardRef.current = true;
-    const { x, y } = getBoardCoords(e);
-    setDraftBoardPath(`M${x} ${y}`);
+    setDraftBoardPoints([pt]);
   };
 
   const handleBoardPointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
-    if (!isDrawingBoardRef.current || !draftBoardPath) return;
-    const { x, y } = getBoardCoords(e);
-    setDraftBoardPath((prev) => (prev ? `${prev} L${x} ${y}` : null));
-  };
+    if (tool === 'eraser' && isErasingBoardRef.current) {
+      e.preventDefault();
+      const pt = getNormalizedPointerCoords(
+        e.clientX,
+        e.clientY,
+        e.currentTarget,
+        1000,
+        1000
+      );
+      eraseBoardAtPoint(pt);
+      return;
+    }
 
-  const handleBoardPointerUp = () => {
-    if (!isDrawingBoardRef.current || !draftBoardPath) return;
-    isDrawingBoardRef.current = false;
-    const isHL = tool === 'highlighter';
-    const stroke: StrokePath = {
-      id: `bs-${Date.now()}`,
-      d: draftBoardPath,
-      color: isHL ? '#FDEEA8' : '#98391D',
-      width: isHL ? 14 : 3,
-      opacity: isHL ? 0.72 : 1,
-      isHighlighter: isHL,
-    };
-    setDraftBoardPath(null);
-    onUpdateNotebook({
-      ...notebook,
-      boardStrokes: [...notebook.boardStrokes, stroke],
+    if (!isDrawingBoardRef.current) return;
+    e.preventDefault();
+    const pt = getNormalizedPointerCoords(
+      e.clientX,
+      e.clientY,
+      e.currentTarget,
+      1000,
+      1000
+    );
+    setDraftBoardPoints((prev) => {
+      const last = prev[prev.length - 1];
+      if (last && Math.hypot(pt.x - last.x, pt.y - last.y) < 1.5) return prev;
+      return [...prev, pt];
     });
   };
 
-  // Sketch-card drawing
-  const getSketchCoords = (e: React.PointerEvent<SVGSVGElement>) => {
-    const svg = sketchSvgRef.current;
-    if (!svg) return { x: 0, y: 0 };
-    const rect = svg.getBoundingClientRect();
-    return {
-      x: Math.round(((e.clientX - rect.left) / rect.width) * 360),
-      y: Math.round(((e.clientY - rect.top) / rect.height) * 170),
+  const finishBoardStroke = () => {
+    isErasingBoardRef.current = false;
+    eraseSnapshotPushedRef.current = false;
+    if (!isDrawingBoardRef.current) return;
+    isDrawingBoardRef.current = false;
+    if (draftBoardPoints.length === 0) return;
+
+    const isHL = tool === 'highlighter';
+    const stroke: StrokePath = {
+      id: `bs-${Date.now()}`,
+      d: buildSmoothPath(draftBoardPoints),
+      points: draftBoardPoints,
+      color: isHL ? highlighterColor : penColor,
+      width: isHL ? 18 : 3,
+      opacity: isHL ? 0.55 : 1,
+      isHighlighter: isHL,
     };
+    setDraftBoardPoints([]);
+    commitNotebook({
+      ...notebook,
+      boardStrokes: [...notebook.boardStrokes, stroke],
+    });
   };
 
   const renderCard = (card: BoardCard) => {
@@ -222,6 +351,7 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
     };
 
     if (card.kind === 'sketch') {
+      const isInk = tool !== 'move';
       return (
         <article
           key={card.id}
@@ -229,17 +359,21 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
           onPointerMove={(e) => moveDragCard(e, card.id)}
           onPointerUp={endDragCard}
           style={styleTransform}
-          className={`p-6 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant shadow-md flex flex-col gap-4 ${
+          className={`relative p-5 sm:p-6 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant shadow-md flex flex-col gap-4 ${
             tool === 'move' ? 'cursor-grab active:cursor-grabbing' : ''
           }`}
         >
-          <header className="flex items-center justify-between gap-3">
+          <header className="flex items-start justify-between gap-3">
             <div className="min-w-0 flex-1">
               <input
                 type="text"
                 value={card.title}
                 onChange={(e) =>
-                  updateCard(card.id, (c) => ({ ...c, title: e.target.value }))
+                  updateCard(
+                    card.id,
+                    (c) => ({ ...c, title: e.target.value }),
+                    false
+                  )
                 }
                 className="w-full bg-transparent border-0 p-0 font-headline text-title-lg text-light-on-surface focus:outline-none"
               />
@@ -248,70 +382,164 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
                   type="text"
                   value={card.subtitle}
                   onChange={(e) =>
-                    updateCard(card.id, (c) => ({
-                      ...c,
-                      subtitle: e.target.value,
-                    }))
+                    updateCard(
+                      card.id,
+                      (c) => ({ ...c, subtitle: e.target.value }),
+                      false
+                    )
                   }
                   className="w-full bg-transparent border-0 p-0 font-mono text-mono-sm text-light-on-surface-variant tabular-nums focus:outline-none"
                 />
               )}
             </div>
-            <span className="inline-flex items-center px-3 py-1 rounded-full bg-light-surface-container text-light-tertiary font-label text-label-sm shrink-0">
-              {card.badge || 'Croquis stylet'}
-            </span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <span className="inline-flex items-center px-3 py-1 rounded-full bg-light-surface-container text-light-tertiary font-label text-label-sm">
+                {card.badge || 'Croquis stylet'}
+              </span>
+              <button
+                type="button"
+                onClick={() => handleDeleteCard(card.id)}
+                aria-label="Supprimer cette fiche croquis"
+                title="Supprimer cette fiche"
+                className="w-8 h-8 rounded-full inline-flex items-center justify-center text-light-on-surface-variant hover:text-light-error hover:bg-light-surface-container transition-colors"
+              >
+                <span className="material-symbols-outlined text-[18px]">close</span>
+              </button>
+            </div>
           </header>
 
-          <div className="rounded-md bg-light-surface-container-low border border-light-outline-variant p-4 flex items-center justify-center">
+          <div
+            className={`relative rounded-md bg-light-surface-container-low border p-4 flex items-center justify-center ${
+              isInk ? 'border-light-primary z-20' : 'border-light-outline-variant'
+            }`}
+          >
             <svg
-              ref={sketchSvgRef}
               viewBox="0 0 360 170"
               onPointerDown={(e) => {
-                if (tool === 'move' || tool === 'eraser') return;
+                if (tool === 'move') return;
+                e.preventDefault();
                 e.stopPropagation();
                 e.currentTarget.setPointerCapture(e.pointerId);
+                const pt = getNormalizedPointerCoords(
+                  e.clientX,
+                  e.clientY,
+                  e.currentTarget,
+                  360,
+                  170
+                );
+
+                if (tool === 'eraser') {
+                  isErasingSketchRef.current = true;
+                  eraseSnapshotPushedRef.current = false;
+                  setActiveSketchCardId(card.id);
+                  const strokes = card.sketchStrokes || [];
+                  if (strokes.some((s) => isPointNearStroke(pt, s, 14))) {
+                    eraseSnapshotPushedRef.current = true;
+                    updateCard(card.id, (c) => ({
+                      ...c,
+                      sketchStrokes: (c.sketchStrokes || []).filter(
+                        (s) => !isPointNearStroke(pt, s, 14)
+                      ),
+                    }));
+                  }
+                  return;
+                }
+
                 isDrawingSketchRef.current = true;
                 setActiveSketchCardId(card.id);
-                const { x, y } = getSketchCoords(e);
-                setDraftSketchPath(`M${x} ${y}`);
+                setDraftSketchPoints([pt]);
               }}
               onPointerMove={(e) => {
                 if (
-                  !isDrawingSketchRef.current ||
-                  activeSketchCardId !== card.id ||
-                  !draftSketchPath
-                )
+                  tool === 'eraser' &&
+                  isErasingSketchRef.current &&
+                  activeSketchCardId === card.id
+                ) {
+                  e.preventDefault();
+                  const pt = getNormalizedPointerCoords(
+                    e.clientX,
+                    e.clientY,
+                    e.currentTarget,
+                    360,
+                    170
+                  );
+                  const strokes = card.sketchStrokes || [];
+                  if (strokes.some((s) => isPointNearStroke(pt, s, 14))) {
+                    const rec = !eraseSnapshotPushedRef.current;
+                    eraseSnapshotPushedRef.current = true;
+                    updateCard(
+                      card.id,
+                      (c) => ({
+                        ...c,
+                        sketchStrokes: (c.sketchStrokes || []).filter(
+                          (s) => !isPointNearStroke(pt, s, 14)
+                        ),
+                      }),
+                      rec
+                    );
+                  }
                   return;
-                const { x, y } = getSketchCoords(e);
-                setDraftSketchPath((prev) => (prev ? `${prev} L${x} ${y}` : null));
-              }}
-              onPointerUp={() => {
+                }
+
                 if (
                   !isDrawingSketchRef.current ||
-                  activeSketchCardId !== card.id ||
-                  !draftSketchPath
+                  activeSketchCardId !== card.id
+                )
+                  return;
+                e.preventDefault();
+                const pt = getNormalizedPointerCoords(
+                  e.clientX,
+                  e.clientY,
+                  e.currentTarget,
+                  360,
+                  170
+                );
+                setDraftSketchPoints((prev) => {
+                  const last = prev[prev.length - 1];
+                  if (last && Math.hypot(pt.x - last.x, pt.y - last.y) < 1)
+                    return prev;
+                  return [...prev, pt];
+                });
+              }}
+              onPointerUp={() => {
+                isErasingSketchRef.current = false;
+                eraseSnapshotPushedRef.current = false;
+                if (
+                  !isDrawingSketchRef.current ||
+                  activeSketchCardId !== card.id
                 )
                   return;
                 isDrawingSketchRef.current = false;
+                if (draftSketchPoints.length === 0) return;
+
                 const isHL = tool === 'highlighter';
                 const newStroke: StrokePath = {
                   id: `sk-${Date.now()}`,
-                  d: draftSketchPath,
-                  color: isHL ? '#FDEEA8' : '#98391D',
-                  width: isHL ? 12 : 2.5,
-                  opacity: isHL ? 0.72 : 1,
+                  d: buildSmoothPath(draftSketchPoints),
+                  points: draftSketchPoints,
+                  color: isHL ? highlighterColor : penColor,
+                  width: isHL ? 14 : 2.5,
+                  opacity: isHL ? 0.55 : 1,
                 };
-                setDraftSketchPath(null);
+                setDraftSketchPoints([]);
                 setActiveSketchCardId(null);
                 updateCard(card.id, (c) => ({
                   ...c,
                   sketchStrokes: [...(c.sketchStrokes || []), newStroke],
                 }));
               }}
-              className={`w-full h-44 text-light-on-surface touch-none ${
+              onPointerCancel={() => {
+                isDrawingSketchRef.current = false;
+                isErasingSketchRef.current = false;
+                setDraftSketchPoints([]);
+              }}
+              style={{ touchAction: isInk ? 'none' : 'auto' }}
+              className={`w-full h-44 text-light-on-surface select-none ${
                 tool === 'pen' || tool === 'highlighter'
-                  ? 'cursor-crosshair'
-                  : ''
+                  ? 'cursor-crosshair touch-none'
+                  : tool === 'eraser'
+                    ? 'cursor-cell touch-none'
+                    : ''
               }`}
               fill="none"
               strokeLinecap="round"
@@ -325,23 +553,14 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
                   stroke={s.color}
                   strokeWidth={s.width}
                   strokeOpacity={s.opacity ?? 1}
-                  onClick={() => {
-                    if (tool !== 'eraser') return;
-                    updateCard(card.id, (c) => ({
-                      ...c,
-                      sketchStrokes: (c.sketchStrokes || []).filter(
-                        (st) => st.id !== s.id
-                      ),
-                    }));
-                  }}
                 />
               ))}
-              {activeSketchCardId === card.id && draftSketchPath && (
+              {activeSketchCardId === card.id && draftSketchPoints.length > 0 && (
                 <path
-                  d={draftSketchPath}
-                  stroke={tool === 'highlighter' ? '#FDEEA8' : '#98391D'}
-                  strokeWidth={tool === 'highlighter' ? 12 : 2.5}
-                  strokeOpacity={tool === 'highlighter' ? 0.72 : 1}
+                  d={buildSmoothPath(draftSketchPoints)}
+                  stroke={tool === 'highlighter' ? highlighterColor : penColor}
+                  strokeWidth={tool === 'highlighter' ? 14 : 2.5}
+                  strokeOpacity={tool === 'highlighter' ? 0.55 : 1}
                 />
               )}
             </svg>
@@ -358,7 +577,7 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
           onPointerMove={(e) => moveDragCard(e, card.id)}
           onPointerUp={endDragCard}
           style={styleTransform}
-          className={`group w-full p-5 rounded-lg bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant shadow-md flex flex-col gap-2 ${
+          className={`w-full p-5 rounded-lg bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant shadow-md flex flex-col gap-2 ${
             tool === 'move' ? 'cursor-grab active:cursor-grabbing' : ''
           }`}
         >
@@ -367,7 +586,11 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
               type="text"
               value={card.title}
               onChange={(e) =>
-                updateCard(card.id, (c) => ({ ...c, title: e.target.value }))
+                updateCard(
+                  card.id,
+                  (c) => ({ ...c, title: e.target.value }),
+                  false
+                )
               }
               className="flex-1 bg-transparent border-0 p-0 font-headline text-title-md text-light-on-surface focus:outline-none"
             />
@@ -375,16 +598,21 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
               type="button"
               onClick={() => handleDeleteCard(card.id)}
               aria-label="Supprimer le bloc"
-              className="opacity-0 group-hover:opacity-100 focus:opacity-100 w-7 h-7 rounded-full inline-flex items-center justify-center text-light-on-surface-variant hover:bg-light-surface-container transition-opacity"
+              title="Supprimer le bloc"
+              className="w-8 h-8 rounded-full inline-flex items-center justify-center text-light-on-surface-variant hover:text-light-error hover:bg-light-surface-container transition-colors shrink-0"
             >
-              <span className="material-symbols-outlined text-[16px]">close</span>
+              <span className="material-symbols-outlined text-[18px]">close</span>
             </button>
           </header>
           <textarea
             rows={3}
             value={card.body || ''}
             onChange={(e) =>
-              updateCard(card.id, (c) => ({ ...c, body: e.target.value }))
+              updateCard(
+                card.id,
+                (c) => ({ ...c, body: e.target.value }),
+                false
+              )
             }
             className="w-full resize-none bg-transparent border-0 p-0 font-body text-body-md text-light-on-surface-variant focus:outline-none"
           />
@@ -398,7 +626,8 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
       card.rotation && card.rotation > 0
         ? 'rotate-1 hover:rotate-0'
         : '-rotate-1 hover:rotate-0';
-    const isCompactRight = card.id === 'crq-card-4' || (card.checklist && card.column === 'right');
+    const isCompactRight =
+      card.id === 'crq-card-4' || (card.checklist && card.column === 'right');
 
     return (
       <div
@@ -407,7 +636,7 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
         onPointerMove={(e) => moveDragCard(e, card.id)}
         onPointerUp={endDragCard}
         style={styleTransform}
-        className={`group ${
+        className={`${
           isCompactRight ? 'w-full sm:w-72 self-end' : 'w-full'
         } p-5 rounded-md ${bgClass} text-light-on-surface border border-light-outline-variant shadow-md ${tiltClass} transition-transform duration-150 flex flex-col gap-2.5 ${
           tool === 'move' ? 'cursor-grab active:cursor-grabbing' : ''
@@ -418,28 +647,39 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
             type="text"
             value={card.title}
             onChange={(e) =>
-              updateCard(card.id, (c) => ({ ...c, title: e.target.value }))
+              updateCard(
+                card.id,
+                (c) => ({ ...c, title: e.target.value }),
+                false
+              )
             }
-            className="flex-1 bg-transparent border-0 p-0 font-headline text-title-md text-light-on-surface focus:outline-none"
+            className="flex-1 bg-transparent border-0 p-0 font-headline text-title-md text-light-on-surface focus:outline-none min-w-0"
           />
           <div className="flex items-center gap-1 shrink-0">
             {card.pinned && (
-              <span className="material-symbols-outlined text-[18px] text-light-on-surface-variant">
+              <span className="material-symbols-outlined text-[17px] text-light-on-surface-variant">
                 push_pin
-              </span>
-            )}
-            {card.checklist && !card.pinned && (
-              <span className="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">
-                {card.checklist.length} tâches
               </span>
             )}
             <button
               type="button"
+              onClick={() => handleCycleStickyColor(card.id)}
+              aria-label="Changer la couleur du post-it"
+              title="Changer la couleur"
+              className="w-7 h-7 rounded-full inline-flex items-center justify-center text-light-on-surface-variant hover:bg-black/10 transition-colors"
+            >
+              <span className="material-symbols-outlined text-[16px]">
+                palette
+              </span>
+            </button>
+            <button
+              type="button"
               onClick={() => handleDeleteCard(card.id)}
               aria-label="Supprimer le post-it"
-              className="opacity-0 group-hover:opacity-100 focus:opacity-100 w-6 h-6 rounded-full inline-flex items-center justify-center text-light-on-surface-variant hover:bg-black/10 transition-opacity"
+              title="Supprimer le post-it"
+              className="w-7 h-7 rounded-full inline-flex items-center justify-center text-light-on-surface-variant hover:text-light-error hover:bg-black/10 transition-colors"
             >
-              <span className="material-symbols-outlined text-[15px]">close</span>
+              <span className="material-symbols-outlined text-[17px]">close</span>
             </button>
           </div>
         </header>
@@ -453,12 +693,16 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
                   type="text"
                   value={b}
                   onChange={(e) =>
-                    updateCard(card.id, (c) => ({
-                      ...c,
-                      bullets: (c.bullets || []).map((item, idx) =>
-                        idx === i ? e.target.value : item
-                      ),
-                    }))
+                    updateCard(
+                      card.id,
+                      (c) => ({
+                        ...c,
+                        bullets: (c.bullets || []).map((item, idx) =>
+                          idx === i ? e.target.value : item
+                        ),
+                      }),
+                      false
+                    )
                   }
                   className="flex-1 bg-transparent border-0 p-0 font-body text-body-md text-light-on-surface focus:outline-none"
                 />
@@ -472,7 +716,11 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
             rows={3}
             value={card.body}
             onChange={(e) =>
-              updateCard(card.id, (c) => ({ ...c, body: e.target.value }))
+              updateCard(
+                card.id,
+                (c) => ({ ...c, body: e.target.value }),
+                false
+              )
             }
             className="w-full resize-none bg-transparent border-0 p-0 font-body text-body-md text-light-on-surface focus:outline-none"
           />
@@ -517,10 +765,12 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
     );
   };
 
+  const isBoardInkMode = tool !== 'move';
+
   return (
     <div className="min-h-screen flex flex-col bg-light-surface-container-low text-light-on-surface canvas-dots">
       {/* Contextual Canvas Top Bar */}
-      <header className="sticky top-0 z-20 bg-light-surface border-b border-light-outline-variant px-4 sm:px-6 py-3">
+      <header className="sticky top-0 z-30 bg-light-surface border-b border-light-outline-variant px-4 sm:px-6 py-3">
         <div className="max-w-4xl mx-auto flex flex-wrap items-center justify-between gap-3 sm:gap-4">
           <div className="flex items-center gap-3">
             <button
@@ -601,25 +851,96 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
         </div>
       </header>
 
+      {/* Active Ink Contextual Strip */}
+      {isBoardInkMode && (
+        <div className="bg-light-surface-container border-b border-light-outline-variant px-4 sm:px-6 py-2">
+          <div className="max-w-4xl mx-auto flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-label text-label-sm text-light-primary">
+                {tool === 'pen'
+                  ? 'Mode Stylo — dessinez librement sur le tableau'
+                  : tool === 'highlighter'
+                    ? 'Mode Surligneur — tracez sur le tableau'
+                    : 'Mode Gomme — glissez sur un trait pour effacer'}
+              </span>
+              {tool === 'pen' &&
+                PEN_COLORS.map((c) => (
+                  <button
+                    key={c.hex}
+                    type="button"
+                    onClick={() => setPenColor(c.hex)}
+                    aria-label={c.label}
+                    className={`w-6 h-6 rounded-full border border-light-outline-variant ${
+                      penColor === c.hex
+                        ? 'ring-2 ring-light-primary ring-offset-1'
+                        : ''
+                    }`}
+                    style={{ backgroundColor: c.hex }}
+                  />
+                ))}
+              {tool === 'highlighter' &&
+                HIGHLIGHTER_COLORS.map((c) => (
+                  <button
+                    key={c.hex}
+                    type="button"
+                    onClick={() => setHighlighterColor(c.hex)}
+                    aria-label={c.label}
+                    className={`w-6 h-6 rounded-full border border-light-outline-variant ${
+                      highlighterColor === c.hex
+                        ? 'ring-2 ring-light-primary ring-offset-1'
+                        : ''
+                    }`}
+                    style={{ backgroundColor: c.hex }}
+                  />
+                ))}
+            </div>
+
+            <div className="flex items-center gap-2">
+              {notebook.boardStrokes.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    commitNotebook({ ...notebook, boardStrokes: [] })
+                  }
+                  className="px-3 py-1.5 rounded-full bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface-variant hover:text-light-error font-label text-label-sm"
+                >
+                  Effacer les traits
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setTool('move')}
+                className="px-3 py-1.5 rounded-full bg-light-primary text-light-on-primary font-label text-label-sm"
+              >
+                Revenir aux fiches
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Freeform Spatial Board */}
       <main className="flex-1 px-4 sm:px-8 py-6 sm:py-8 pb-28 overflow-x-hidden">
         <div
-          className="relative max-w-4xl mx-auto transition-transform duration-150 origin-top"
+          className="relative max-w-4xl mx-auto min-h-[540px] transition-transform duration-150 origin-top"
           style={{ transform: `scale(${zoom / 100})` }}
         >
-          {/* Optional Board Freehand Annotation Layer */}
+          {/* Board Freehand Annotation Layer */}
           <svg
             ref={boardSvgRef}
-            viewBox="0 0 1000 650"
+            viewBox="0 0 1000 1000"
+            preserveAspectRatio="none"
             onPointerDown={handleBoardPointerDown}
             onPointerMove={handleBoardPointerMove}
-            onPointerUp={handleBoardPointerUp}
-            onPointerLeave={handleBoardPointerUp}
-            className={`absolute inset-0 w-full h-full z-10 touch-none ${
+            onPointerUp={finishBoardStroke}
+            onPointerCancel={finishBoardStroke}
+            onPointerLeave={finishBoardStroke}
+            style={{ touchAction: isBoardInkMode ? 'none' : 'auto' }}
+            className={`absolute inset-0 w-full h-full z-20 select-none ${
               tool === 'pen' || tool === 'highlighter'
-                ? 'pointer-events-auto cursor-crosshair'
+                ? 'pointer-events-auto cursor-crosshair touch-none'
                 : tool === 'eraser'
-                  ? 'pointer-events-auto cursor-pointer'
+                  ? 'pointer-events-auto cursor-cell touch-none'
                   : 'pointer-events-none'
             }`}
             fill="none"
@@ -633,48 +954,56 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
                 stroke={s.color}
                 strokeWidth={s.width}
                 strokeOpacity={s.opacity ?? 1}
-                onClick={() => {
-                  if (tool !== 'eraser') return;
-                  onUpdateNotebook({
-                    ...notebook,
-                    boardStrokes: notebook.boardStrokes.filter(
-                      (st) => st.id !== s.id
-                    ),
-                  });
-                }}
+                vectorEffect="non-scaling-stroke"
               />
             ))}
-            {draftBoardPath && (
+            {draftBoardPoints.length > 0 && (
               <path
-                d={draftBoardPath}
-                stroke={tool === 'highlighter' ? '#FDEEA8' : '#98391D'}
-                strokeWidth={tool === 'highlighter' ? 14 : 3}
-                strokeOpacity={tool === 'highlighter' ? 0.72 : 1}
+                d={buildSmoothPath(draftBoardPoints)}
+                stroke={tool === 'highlighter' ? highlighterColor : penColor}
+                strokeWidth={tool === 'highlighter' ? 18 : 3}
+                strokeOpacity={tool === 'highlighter' ? 0.55 : 1}
+                vectorEffect="non-scaling-stroke"
               />
             )}
           </svg>
 
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
-            {/* Left Column: Sticky Notes */}
-            <div className="md:col-span-5 flex flex-col gap-6 pt-2 sm:pt-4">
-              {leftCards.map(renderCard)}
+          {notebook.boardCards.length === 0 ? (
+            <div className="rounded-xl bg-light-surface-container-lowest/80 border border-dashed border-light-outline-variant p-10 flex flex-col items-center text-center gap-3">
+              <p className="font-body text-body-lg text-light-on-surface-variant">
+                Ce tableau libre est vide. Ajoutez un post-it ou un bloc de note ci-dessous.
+              </p>
+              <button
+                type="button"
+                onClick={handleAddSticky}
+                className="min-h-[40px] px-4 py-2 rounded-full bg-light-primary text-light-on-primary font-label text-label-lg"
+              >
+                + Post-it
+              </button>
             </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
+              {/* Left Column: Sticky Notes */}
+              <div className="md:col-span-5 flex flex-col gap-6 pt-2 sm:pt-4">
+                {leftCards.map(renderCard)}
+              </div>
 
-            {/* Right Column: Sketch Card & Blush Note */}
-            <div className="md:col-span-7 flex flex-col gap-6">
-              {rightCards.map(renderCard)}
+              {/* Right Column: Sketch Card & Blush Note */}
+              <div className="md:col-span-7 flex flex-col gap-6">
+                {rightCards.map(renderCard)}
+              </div>
             </div>
-          </div>
+          )}
         </div>
       </main>
 
       {/* Floating Freeform Canvas Dock */}
-      <div className="sticky bottom-6 z-20 flex justify-center px-4 sm:px-6 pointer-events-none">
-        <div className="pointer-events-auto inline-flex items-center gap-1.5 px-3 py-2 rounded-full bg-light-surface-container-lowest border border-light-outline-variant shadow-lg">
+      <div className="sticky bottom-6 z-30 flex justify-center px-3 sm:px-6 pointer-events-none">
+        <div className="pointer-events-auto inline-flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-2 rounded-full bg-light-surface-container-lowest border border-light-outline-variant shadow-lg overflow-x-auto max-w-full">
           <button
             type="button"
             onClick={handleAddSticky}
-            className="inline-flex items-center justify-center gap-1.5 min-h-[40px] px-4 py-1.5 rounded-full bg-light-primary text-light-on-primary hover:bg-light-primary-container transition-colors whitespace-nowrap"
+            className="inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3.5 sm:px-4 py-1.5 rounded-full bg-light-primary text-light-on-primary hover:bg-light-primary-container transition-colors whitespace-nowrap shrink-0"
           >
             <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
               sticky_note_2
@@ -687,7 +1016,7 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
             onClick={() => setTool((t) => (t === 'pen' ? 'move' : 'pen'))}
             aria-label="Dessiner au stylet"
             title="Dessiner au stylet"
-            className={`inline-flex items-center justify-center w-11 h-11 rounded-full transition-colors ${
+            className={`inline-flex items-center justify-center w-10 h-10 sm:w-11 sm:h-11 rounded-full transition-colors shrink-0 ${
               tool === 'pen'
                 ? 'bg-light-primary text-light-on-primary'
                 : 'text-light-on-surface hover:bg-light-surface-container'
@@ -703,7 +1032,7 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
             }
             aria-label="Surligneur"
             title="Surligneur"
-            className={`inline-flex items-center justify-center w-11 h-11 rounded-full transition-colors ${
+            className={`inline-flex items-center justify-center w-10 h-10 sm:w-11 sm:h-11 rounded-full transition-colors shrink-0 ${
               tool === 'highlighter'
                 ? 'bg-light-primary text-light-on-primary'
                 : 'text-light-on-surface hover:bg-light-surface-container'
@@ -719,7 +1048,7 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
             onClick={() => setTool((t) => (t === 'eraser' ? 'move' : 'eraser'))}
             aria-label="Gomme"
             title="Gomme"
-            className={`inline-flex items-center justify-center w-11 h-11 rounded-full transition-colors ${
+            className={`inline-flex items-center justify-center w-10 h-10 sm:w-11 sm:h-11 rounded-full transition-colors shrink-0 ${
               tool === 'eraser'
                 ? 'bg-light-primary text-light-on-primary'
                 : 'text-light-on-surface hover:bg-light-surface-container'
@@ -733,19 +1062,41 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
             onClick={handleAddTextCard}
             aria-label="Ajouter du texte"
             title="Ajouter du texte"
-            className="inline-flex items-center justify-center w-11 h-11 rounded-full text-light-on-surface hover:bg-light-surface-container transition-colors"
+            className="inline-flex items-center justify-center w-10 h-10 sm:w-11 sm:h-11 rounded-full text-light-on-surface hover:bg-light-surface-container transition-colors shrink-0"
           >
             <span className="material-symbols-outlined text-[20px]">title</span>
           </button>
 
-          <div className="w-px h-6 bg-light-outline-variant mx-1" />
+          <div className="w-px h-6 bg-light-outline-variant mx-0.5 sm:mx-1 shrink-0" />
+
+          <button
+            type="button"
+            onClick={handleUndo}
+            disabled={undoStack.length === 0}
+            aria-label="Annuler"
+            title="Annuler"
+            className="inline-flex items-center justify-center w-10 h-10 sm:w-11 sm:h-11 rounded-full text-light-on-surface-variant hover:bg-light-surface-container disabled:opacity-35 transition-colors shrink-0"
+          >
+            <span className="material-symbols-outlined text-[20px]">undo</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleRedo}
+            disabled={redoStack.length === 0}
+            aria-label="Rétablir"
+            title="Rétablir"
+            className="inline-flex items-center justify-center w-10 h-10 sm:w-11 sm:h-11 rounded-full text-light-on-surface-variant hover:bg-light-surface-container disabled:opacity-35 transition-colors shrink-0"
+          >
+            <span className="material-symbols-outlined text-[20px]">redo</span>
+          </button>
 
           <button
             type="button"
             onClick={handleResetView}
             aria-label="Recentrer le tableau"
             title="Recentrer le tableau"
-            className="inline-flex items-center justify-center w-11 h-11 rounded-full text-light-on-surface-variant hover:bg-light-surface-container transition-colors"
+            className="inline-flex items-center justify-center w-10 h-10 sm:w-11 sm:h-11 rounded-full text-light-on-surface-variant hover:bg-light-surface-container transition-colors shrink-0"
           >
             <span className="material-symbols-outlined text-[20px]">
               center_focus_strong

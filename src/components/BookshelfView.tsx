@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   BINDING_COLOR_STYLES,
   Notebook,
@@ -21,6 +21,8 @@ interface BookshelfViewProps {
   onOpenNewModal: () => void;
   onOpenBackupModal: () => void;
   onAddPage: (notebookId: string) => void;
+  onDeleteNotebook: (notebookId: string) => void;
+  onDeletePage: (notebookId: string, pageId: string) => void;
 }
 
 const FILTER_OPTIONS: Array<{
@@ -48,7 +50,10 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
   onOpenNewModal,
   onOpenBackupModal,
   onAddPage,
+  onDeleteNotebook,
+  onDeletePage,
 }) => {
+  const [confirmDeleteNotebookId, setConfirmDeleteNotebookId] = useState<string | null>(null);
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
   const filteredNotebooks = useMemo(() => {
@@ -100,7 +105,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
             activeNotebook.title.toLowerCase().includes(normalizedQuery)
         )
       : activeNotebook.pages;
-    return list.slice(0, 4);
+    return list.slice(0, 6);
   }, [activeNotebook, normalizedQuery]);
 
   const getSpineDimensions = (nb: Notebook) => {
@@ -116,6 +121,10 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
     };
     return `${heightMap[nb.spineHeight]} ${widthMap[nb.spineWidth]}`;
   };
+
+  const notebookPendingDelete = confirmDeleteNotebookId
+    ? notebooks.find((n) => n.id === confirmDeleteNotebookId) || null
+    : null;
 
   return (
     <div className="min-h-screen flex flex-col bg-light-surface text-light-on-surface">
@@ -415,8 +424,8 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                         {activeNotebook.title}
                       </h2>
                     </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <span className="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span className="font-mono text-mono-sm text-light-on-surface-variant tabular-nums mr-1">
                         {activeNotebook.pages.length}{' '}
                         {activeNotebook.pages.length > 1 ? 'pages' : 'page'}
                       </span>
@@ -424,58 +433,104 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                         type="button"
                         onClick={() => onAddPage(activeNotebook.id)}
                         title="Ajouter une nouvelle page"
+                        aria-label="Ajouter une nouvelle page"
                         className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-light-surface-container-low border border-light-outline-variant text-light-on-surface hover:border-light-primary hover:text-light-primary transition-colors"
                       >
                         <span className="material-symbols-outlined text-[18px]">add</span>
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteNotebookId(activeNotebook.id)}
+                        title="Supprimer ce carnet"
+                        aria-label="Supprimer ce carnet"
+                        className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-light-surface-container-low border border-light-outline-variant text-light-on-surface-variant hover:border-light-error hover:text-light-error transition-colors"
+                      >
+                        <span className="material-symbols-outlined text-[17px]">
+                          delete
+                        </span>
+                      </button>
                     </div>
                   </div>
 
-                  <div className="flex flex-col gap-3">
-                    {visiblePages.map((page) => {
-                      const isPageSelected = activePage?.id === page.id;
-                      return (
-                        <button
-                          key={page.id}
-                          type="button"
-                          onClick={() =>
-                            onSelectPageInNotebook(activeNotebook.id, page.id)
-                          }
-                          onDoubleClick={() =>
-                            onOpenNotebook(activeNotebook.id, 'page', page.id)
-                          }
-                          className={`text-left p-4 rounded-lg bg-light-surface-container-lowest transition-colors flex flex-col gap-1 ${
-                            isPageSelected
-                              ? 'border-2 border-light-primary shadow-sm'
-                              : 'border border-light-outline-variant hover:border-light-primary'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between w-full">
-                            <span
-                              className={`font-mono text-mono-sm tabular-nums ${
-                                isPageSelected
-                                  ? 'text-light-primary'
-                                  : 'text-light-on-surface-variant'
-                              }`}
+                  {visiblePages.length === 0 ? (
+                    <div className="p-6 rounded-lg bg-light-surface-container-lowest border border-dashed border-light-outline-variant flex flex-col items-center text-center gap-3">
+                      <p className="font-body text-body-md text-light-on-surface-variant">
+                        Ce carnet ne contient pas encore de fiche.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => onAddPage(activeNotebook.id)}
+                        className="inline-flex items-center gap-1.5 min-h-[40px] px-4 py-2 rounded-full bg-light-primary text-light-on-primary font-label text-label-lg"
+                      >
+                        <span className="material-symbols-outlined text-[18px]">add</span>
+                        <span>Créer une fiche</span>
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex flex-col gap-3">
+                      {visiblePages.map((page) => {
+                        const isPageSelected = activePage?.id === page.id;
+                        return (
+                          <div
+                            key={page.id}
+                            className={`relative rounded-lg bg-light-surface-container-lowest transition-colors flex items-stretch ${
+                              isPageSelected
+                                ? 'border-2 border-light-primary shadow-sm'
+                                : 'border border-light-outline-variant hover:border-light-primary'
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onSelectPageInNotebook(activeNotebook.id, page.id)
+                              }
+                              onDoubleClick={() =>
+                                onOpenNotebook(activeNotebook.id, 'page', page.id)
+                              }
+                              className="flex-1 text-left p-4 flex flex-col gap-1 min-w-0"
                             >
-                              Page {page.pageNumber}
-                              {isPageSelected ? ' · Active' : ''}
-                            </span>
-                            <span className="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">
-                              {page.updatedAtLabel}
-                            </span>
+                              <div className="flex items-center justify-between w-full gap-2">
+                                <span
+                                  className={`font-mono text-mono-sm tabular-nums ${
+                                    isPageSelected
+                                      ? 'text-light-primary'
+                                      : 'text-light-on-surface-variant'
+                                  }`}
+                                >
+                                  Page {page.pageNumber}
+                                  {isPageSelected ? ' · Active' : ''}
+                                </span>
+                                <span className="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">
+                                  {page.updatedAtLabel}
+                                </span>
+                              </div>
+                              <h3 className="font-headline text-title-md text-light-on-surface truncate">
+                                {page.title || 'Sans titre'}
+                              </h3>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onDeletePage(activeNotebook.id, page.id)
+                              }
+                              aria-label={`Supprimer la fiche ${page.title}`}
+                              title="Supprimer cette fiche"
+                              className="px-3 flex items-center justify-center text-light-outline hover:text-light-error transition-colors shrink-0"
+                            >
+                              <span className="material-symbols-outlined text-[18px]">
+                                delete_outline
+                              </span>
+                            </button>
                           </div>
-                          <h3 className="font-headline text-title-md text-light-on-surface">
-                            {page.title}
-                          </h3>
-                        </button>
-                      );
-                    })}
-                  </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
 
                 {/* Right 7 Cols: Live Dotted-Paper Sheet Preview */}
-                {activePage && (
+                {activePage ? (
                   <article
                     className={`col-span-7 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant shadow-sm p-8 flex flex-col gap-5 ${
                       activePage.paperType === 'dotted'
@@ -531,7 +586,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                     </div>
 
                     <h3 className="font-headline text-headline-lg text-light-on-surface text-balance">
-                      {activePage.title}
+                      {activePage.title || 'Sans titre'}
                     </h3>
                     <p className="font-body text-body-lg text-light-on-surface-variant max-w-prose text-pretty">
                       {activePage.body}
@@ -576,6 +631,28 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                       </ul>
                     )}
                   </article>
+                ) : (
+                  <div className="col-span-7 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant p-8 flex flex-col items-center justify-center text-center gap-4">
+                    <p className="font-body text-body-lg text-light-on-surface-variant">
+                      Ouvrez le tableau libre ou créez une nouvelle fiche pour ce carnet.
+                    </p>
+                    <div className="flex items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => onOpenNotebook(activeNotebook.id, 'canvas')}
+                        className="min-h-[40px] px-4 py-2 rounded-full bg-light-surface-container-high text-light-on-surface border border-light-outline-variant font-label text-label-lg"
+                      >
+                        Tableau libre
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onAddPage(activeNotebook.id)}
+                        className="min-h-[40px] px-4 py-2 rounded-full bg-light-primary text-light-on-primary font-label text-label-lg"
+                      >
+                        Nouvelle fiche
+                      </button>
+                    </div>
+                  </div>
                 )}
               </section>
 
@@ -584,11 +661,11 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                 aria-labelledby="active-mobile-title"
                 className="flex lg:hidden flex-col gap-4"
               >
-                <div className="flex items-center justify-between gap-3">
-                  <div>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
                     <h2
                       id="active-mobile-title"
-                      className="font-headline text-headline-md text-light-on-surface"
+                      className="font-headline text-headline-md text-light-on-surface truncate"
                     >
                       {activeNotebook.title}
                     </h2>
@@ -598,7 +675,27 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                       {activeNotebook.updatedAtLabel}
                     </p>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteNotebookId(activeNotebook.id)}
+                      aria-label="Supprimer le carnet"
+                      className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-light-surface-container-high text-light-on-surface-variant border border-light-outline-variant hover:text-light-error"
+                    >
+                      <span className="material-symbols-outlined text-[18px]">
+                        delete
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onAddPage(activeNotebook.id)}
+                      aria-label="Nouvelle fiche"
+                      className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-light-surface-container-high text-light-on-surface border border-light-outline-variant"
+                    >
+                      <span className="material-symbols-outlined text-[18px]">
+                        note_add
+                      </span>
+                    </button>
                     <button
                       type="button"
                       onClick={() => onOpenNotebook(activeNotebook.id, 'canvas')}
@@ -631,44 +728,131 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {visiblePages.map((page) => (
+                {visiblePages.length === 0 ? (
+                  <div className="p-5 rounded-lg bg-light-surface-container-lowest border border-dashed border-light-outline-variant flex items-center justify-between gap-3">
+                    <span className="font-body text-body-md text-light-on-surface-variant">
+                      Aucune fiche pour le moment.
+                    </span>
                     <button
-                      key={page.id}
                       type="button"
-                      onClick={() =>
-                        onOpenNotebook(activeNotebook.id, 'page', page.id)
-                      }
-                      className="text-left p-4 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant hover:border-light-primary shadow-sm flex flex-col gap-2 transition-colors"
+                      onClick={() => onAddPage(activeNotebook.id)}
+                      className="min-h-[40px] px-4 py-2 rounded-full bg-light-primary text-light-on-primary font-label text-label-sm shrink-0"
                     >
-                      <div className="flex items-center justify-between w-full">
-                        <span
-                          className={`font-mono text-mono-sm tabular-nums ${
-                            activePage?.id === page.id
-                              ? 'text-light-primary'
-                              : 'text-light-on-surface-variant'
-                          }`}
-                        >
-                          Page {page.pageNumber}
-                        </span>
-                        <span className="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">
-                          {page.updatedAtLabel}
-                        </span>
-                      </div>
-                      <h3 className="font-headline text-title-md text-light-on-surface">
-                        {page.title}
-                      </h3>
-                      <p className="text-body-md text-light-on-surface-variant text-pretty line-clamp-2">
-                        {page.body}
-                      </p>
+                      + Nouvelle fiche
                     </button>
-                  ))}
-                </div>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {visiblePages.map((page) => (
+                      <div
+                        key={page.id}
+                        className="relative rounded-lg bg-light-surface-container-lowest border border-light-outline-variant hover:border-light-primary shadow-sm flex flex-col transition-colors"
+                      >
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onOpenNotebook(activeNotebook.id, 'page', page.id)
+                          }
+                          className="text-left p-4 pr-11 flex flex-col gap-2 w-full"
+                        >
+                          <div className="flex items-center justify-between w-full">
+                            <span
+                              className={`font-mono text-mono-sm tabular-nums ${
+                                activePage?.id === page.id
+                                  ? 'text-light-primary'
+                                  : 'text-light-on-surface-variant'
+                              }`}
+                            >
+                              Page {page.pageNumber}
+                            </span>
+                            <span className="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">
+                              {page.updatedAtLabel}
+                            </span>
+                          </div>
+                          <h3 className="font-headline text-title-md text-light-on-surface">
+                            {page.title || 'Sans titre'}
+                          </h3>
+                          <p className="text-body-md text-light-on-surface-variant text-pretty line-clamp-2">
+                            {page.body}
+                          </p>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onDeletePage(activeNotebook.id, page.id)
+                          }
+                          aria-label={`Supprimer la fiche ${page.title}`}
+                          className="absolute top-2.5 right-2 w-8 h-8 rounded-full inline-flex items-center justify-center text-light-outline hover:text-light-error hover:bg-light-surface-container"
+                        >
+                          <span className="material-symbols-outlined text-[18px]">
+                            delete_outline
+                          </span>
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </section>
             </>
           )}
         </div>
       </main>
+
+      {/* Confirm Delete Notebook Modal */}
+      {notebookPendingDelete && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center px-4 bg-light-surface-dim/80 backdrop-blur-xs"
+          onClick={() => setConfirmDeleteNotebookId(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-notebook-title"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-xl bg-light-surface-container-lowest border border-light-outline-variant shadow-xl p-6 flex flex-col gap-4"
+          >
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-full bg-light-error-container text-light-on-error-container flex items-center justify-center shrink-0">
+                <span className="material-symbols-outlined text-[20px]">
+                  delete_forever
+                </span>
+              </div>
+              <div className="flex flex-col gap-1">
+                <h3
+                  id="delete-notebook-title"
+                  className="font-headline text-headline-md text-light-on-surface"
+                >
+                  Supprimer ce carnet ?
+                </h3>
+                <p className="font-body text-body-md text-light-on-surface-variant">
+                  Le carnet <strong>« {notebookPendingDelete.title} »</strong> et ses{' '}
+                  {notebookPendingDelete.pages.length} fiches seront définitivement
+                  retirés de votre étagère locale.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteNotebookId(null)}
+                className="min-h-[44px] px-5 py-2 rounded-full bg-light-surface-container-high text-light-on-surface border border-light-outline-variant font-label text-label-lg"
+              >
+                Annuler
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onDeleteNotebook(notebookPendingDelete.id);
+                  setConfirmDeleteNotebookId(null);
+                }}
+                className="min-h-[44px] px-5 py-2 rounded-full bg-light-error text-light-on-error font-label text-label-lg hover:opacity-90"
+              >
+                Supprimer
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
