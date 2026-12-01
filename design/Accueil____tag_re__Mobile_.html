@@ -1,0 +1,323 @@
+<!DOCTYPE html><html lang="fr"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Carnetier — Étagère (Mobile)</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="96e8573cce368b82===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'shelf-oak': '#D8BA9B',
+        'shelf-oak-edge': '#B69370',
+        'notebook-sage': '#2F5D50',
+        'notebook-ochre': '#B87A24',
+        'notebook-slate': '#374B63',
+        'notebook-plum': '#6B3A4E',
+        'sticky-butter': '#FDEEA8',
+        'sticky-mint': '#D8EFE4',
+        'sticky-blush': '#FADCD4',
+        'light-primary': '#98391D',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#B85032',
+        'light-on-primary-container': '#FFF2EF',
+        'light-secondary': '#855142',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#FEB9A6',
+        'light-on-secondary-container': '#5C3024',
+        'light-tertiary': '#00616B',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#007C88',
+        'light-on-tertiary-container': '#DEFAFF',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000A',
+        'light-background': '#FFF8F6',
+        'light-on-background': '#241916',
+        'light-surface': '#FFF8F6',
+        'light-surface-dim': '#EAD6D1',
+        'light-surface-bright': '#FFF8F6',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#FFF1ED',
+        'light-surface-container': '#FEE9E4',
+        'light-surface-container-high': '#F8E4DF',
+        'light-surface-container-highest': '#F2DED9',
+        'light-on-surface': '#241916',
+        'light-surface-variant': '#FADCD4',
+        'light-on-surface-variant': '#57423D',
+        'light-outline': '#8A726B',
+        'light-outline-variant': '#DDC0B9',
+        'light-inverse-surface': '#3A2E2B',
+        'light-inverse-on-surface': '#FFEDE8',
+        'light-inverse-primary': '#FFB5A0',
+        'dark-primary': '#FFB5A0',
+        'dark-on-primary': '#601500',
+        'dark-primary-container': '#B85032',
+        'dark-on-primary-container': '#FFF2EF',
+        'dark-secondary': '#FBB6A3',
+        'dark-on-secondary': '#4F2418',
+        'dark-secondary-container': '#6A3A2C',
+        'dark-on-secondary-container': '#E8A593',
+        'dark-tertiary': '#79D4E1',
+        'dark-on-tertiary': '#00363C',
+        'dark-tertiary-container': '#007C88',
+        'dark-on-tertiary-container': '#DEFAFF',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#1B110E',
+        'dark-on-background': '#F2DED9',
+        'dark-surface': '#1B110E',
+        'dark-surface-dim': '#1B110E',
+        'dark-surface-bright': '#433633',
+        'dark-surface-container-lowest': '#150C09',
+        'dark-surface-container-low': '#241916',
+        'dark-surface-container': '#281D1A',
+        'dark-surface-container-high': '#332724',
+        'dark-surface-container-highest': '#3E322F',
+        'dark-on-surface': '#F2DED9',
+        'dark-surface-variant': '#57423D',
+        'dark-on-surface-variant': '#DDC0B9',
+        'dark-outline': '#A58B84',
+        'dark-outline-variant': '#57423D',
+        'dark-inverse-surface': '#F2DED9',
+        'dark-inverse-on-surface': '#3A2E2B',
+        'dark-inverse-primary': '#A13F23',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '40px',
+        'page-margin': '28px',
+      },
+      fontFamily: {
+        'display': ['"Noto Serif"', 'sans-serif'],
+        'headline': ['"Noto Serif"', 'sans-serif'],
+        'title': ['"PT Sans"', 'sans-serif'],
+        'body': ['"PT Sans"', 'sans-serif'],
+        'label': ['"PT Sans"', 'sans-serif'],
+        'mono': ['"Source Code Pro"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['40px', { lineHeight: '46px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['30px', { lineHeight: '36px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-md': ['22px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-lg': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '700' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '700' }],
+        'body-lg': ['17px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '700' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '700' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+        'surface-exit': '160ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Serif:wght@600;700&amp;family=PT+Sans:wght@400;700&amp;family=Source+Code+Pro:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    .shelf-shadow { box-shadow: 0 10px 18px -6px rgba(36, 25, 22, 0.16), 0 4px 6px -2px rgba(36, 25, 22, 0.08); }
+    .book-shadow { box-shadow: 3px 4px 10px -2px rgba(36, 25, 22, 0.22), 1px 2px 4px rgba(36, 25, 22, 0.12); }
+    .spine-text { writing-mode: vertical-rl; transform: rotate(180deg); }
+  </style>
+</head>
+<body class="bg-light-surface text-light-on-surface font-body antialiased">
+  <div class="min-h-screen flex flex-col">
+
+    <!-- Mobile Top Header -->
+    <header class="sticky top-0 z-20 bg-light-surface border-b border-light-outline-variant px-4 py-3 flex flex-col gap-3">
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2.5">
+          <div class="w-9 h-9 rounded-md bg-light-primary text-light-on-primary flex items-center justify-center shadow-sm">
+            <span class="material-symbols-outlined text-[20px]" style="font-variation-settings: &#39;FILL&#39; 1;">menu_book</span>
+          </div>
+          <div>
+            <h1 class="font-headline text-headline-md text-light-on-surface" data-design-text-token="headline-md">Carnetier</h1>
+            <p class="font-mono text-mono-sm text-light-on-surface-variant flex items-center gap-1" data-design-text-token="mono-sm">
+              <span class="material-symbols-outlined text-[14px] text-light-tertiary">offline_pin</span>
+              <span>Hors ligne</span>
+            </p>
+          </div>
+        </div>
+
+        <!-- COMPONENT: button-with-icon -->
+        <button data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" type="button" class="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 py-2 rounded-full bg-light-primary text-light-on-primary shadow-sm hover:bg-light-primary-container active:scale-[0.98] transition-colors duration-state-change ease-state-change shrink-0">
+          <span class="material-symbols-outlined text-[18px]" aria-hidden="true">add</span>
+          <span class="font-label text-label-lg" data-design-text-token="label-lg">Nouveau</span>
+        </button>
+      </div>
+
+      <!-- COMPONENT: searchbar-standard -->
+      <form data-component-id="searchbar-standard" data-component-type="searchbar" data-component-variant="standard" role="search" class="flex items-center w-full min-h-[44px] pl-4 pr-2 rounded-full bg-light-surface-container-lowest border border-light-outline-variant focus-within:border-light-primary transition-colors duration-state-change ease-state-change">
+        <input id="search-input-mobile" type="search" aria-label="Rechercher un carnet ou une note" placeholder="Rechercher un carnet..." class="flex-1 bg-transparent border-0 p-0 font-body text-body-md text-light-on-surface placeholder:text-light-outline focus:ring-0">
+        <button type="submit" aria-label="Lancer la recherche" class="inline-flex items-center justify-center w-9 h-9 rounded-full text-light-on-surface-variant hover:bg-light-surface-container transition-colors duration-state-change ease-state-change">
+          <span class="material-symbols-outlined text-[20px]">search</span>
+        </button>
+      </form>
+    </header>
+
+    <!-- Main Content -->
+    <main class="flex-1 px-4 py-5 flex flex-col gap-6">
+
+      <!-- Horizontal Filter Chips -->
+      <nav aria-label="Filtrer les étagères" class="flex items-center gap-2 overflow-x-auto pb-1">
+        <!-- COMPONENT: chip-filter-selected -->
+        <button data-component-id="chip-filter-selected" data-component-type="chip" data-component-variant="filter" type="button" aria-pressed="true" class="inline-flex items-center shrink-0 min-h-[36px] px-3.5 py-1.5 rounded-full bg-light-inverse-surface text-light-inverse-on-surface">
+          <span class="font-label text-label-sm" data-design-text-token="label-sm">Tout</span>
+        </button>
+        <button data-component-id="chip-action" data-component-type="chip" data-component-variant="filter" type="button" aria-pressed="false" class="inline-flex items-center shrink-0 min-h-[36px] px-3.5 py-1.5 rounded-full bg-light-surface-container-low text-light-on-surface-variant border border-light-outline-variant">
+          <span class="font-label text-label-sm" data-design-text-token="label-sm">Quotidien</span>
+        </button>
+        <button data-component-id="chip-action" data-component-type="chip" data-component-variant="filter" type="button" aria-pressed="false" class="inline-flex items-center shrink-0 min-h-[36px] px-3.5 py-1.5 rounded-full bg-light-surface-container-low text-light-on-surface-variant border border-light-outline-variant">
+          <span class="font-label text-label-sm" data-design-text-token="label-sm">Projets</span>
+        </button>
+        <button data-component-id="chip-action" data-component-type="chip" data-component-variant="filter" type="button" aria-pressed="false" class="inline-flex items-center shrink-0 min-h-[36px] px-3.5 py-1.5 rounded-full bg-light-surface-container-low text-light-on-surface-variant border border-light-outline-variant">
+          <span class="font-label text-label-sm" data-design-text-token="label-sm">Lectures</span>
+        </button>
+      </nav>
+
+      <!-- Single Scrollable Spine-View Shelf -->
+      <section aria-labelledby="shelf-mobile-title" class="flex flex-col gap-2">
+        <div class="flex items-baseline justify-between px-1">
+          <h2 id="shelf-mobile-title" class="font-headline text-title-lg text-light-on-surface" data-design-text-token="title-lg">Mon étagère</h2>
+          <span class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums" data-design-text-token="mono-sm">7 carnets</span>
+        </div>
+
+        <div class="relative pt-5 px-3 bg-light-surface-container-low rounded-t-lg border-x border-t border-light-outline-variant overflow-x-auto">
+          <div class="flex items-end gap-2.5 pb-0.5 min-w-max">
+
+            <!-- Spine 1 (Selected): Recettes d'automne -->
+            <a href="../note-editor/EditeurDeNotes.html" aria-current="true" class="relative flex flex-col items-center justify-between w-12 h-52 py-2.5 rounded-t-sm bg-light-primary text-light-on-primary book-shadow overflow-hidden -translate-y-1.5 ring-2 ring-light-primary ring-offset-1 ring-offset-light-surface-container-low">
+              <div class="w-full h-1 bg-black/20 shrink-0"></div>
+              <span class="spine-text font-headline text-label-sm whitespace-nowrap text-light-on-primary" data-design-text-token="label-sm">Recettes d&#39;automne</span>
+              <span class="font-mono text-mono-sm text-light-on-primary tabular-nums shrink-0" data-design-text-token="mono-sm">14</span>
+            </a>
+
+            <!-- Spine 2: Idées de week-end -->
+            <a href="../note-editor/EditeurDeNotes.html" class="relative flex flex-col items-center justify-between w-11 h-48 py-2.5 rounded-t-sm bg-notebook-sage text-light-on-primary book-shadow overflow-hidden">
+              <div class="w-full h-1 bg-black/20 shrink-0"></div>
+              <span class="spine-text font-headline text-label-sm whitespace-nowrap text-light-on-primary" data-design-text-token="label-sm">Idées de week-end</span>
+              <span class="font-mono text-mono-sm text-light-on-primary tabular-nums shrink-0" data-design-text-token="mono-sm">8</span>
+            </a>
+
+            <!-- Spine 3: Journal de lecture -->
+            <a href="../note-editor/EditeurDeNotes.html" class="relative flex flex-col items-center justify-between w-14 h-56 py-2.5 rounded-t-sm bg-notebook-ochre text-light-on-surface book-shadow overflow-hidden">
+              <div class="w-full h-1 bg-black/15 shrink-0"></div>
+              <span class="spine-text font-headline text-label-sm whitespace-nowrap text-light-on-surface" data-design-text-token="label-sm">Journal de lecture</span>
+              <span class="font-mono text-mono-sm text-light-on-surface tabular-nums shrink-0" data-design-text-token="mono-sm">27</span>
+            </a>
+
+            <!-- Spine 4: Carnet de croquis -->
+            <a href="../free-canvas/TableauLibre.html" class="relative flex flex-col items-center justify-between w-11 h-48 py-2.5 rounded-t-sm bg-notebook-slate text-light-on-primary book-shadow overflow-hidden">
+              <div class="w-full h-1 bg-black/20 shrink-0"></div>
+              <span class="spine-text font-headline text-label-sm whitespace-nowrap text-light-on-primary" data-design-text-token="label-sm">Carnet de croquis</span>
+              <span class="material-symbols-outlined text-[14px] text-light-on-primary shrink-0">draw</span>
+            </a>
+
+            <!-- Spine 5: Courses & Maison -->
+            <a href="../note-editor/EditeurDeNotes.html" class="relative flex flex-col items-center justify-between w-11 h-48 py-2.5 rounded-t-sm bg-notebook-plum text-light-on-primary book-shadow overflow-hidden">
+              <div class="w-full h-1 bg-black/20 shrink-0"></div>
+              <span class="spine-text font-headline text-label-sm whitespace-nowrap text-light-on-primary" data-design-text-token="label-sm">Courses &amp; Maison</span>
+              <span class="font-mono text-mono-sm text-light-on-primary tabular-nums shrink-0" data-design-text-token="mono-sm">6</span>
+            </a>
+
+            <!-- Spine 6: Rénovation salon -->
+            <a href="../free-canvas/TableauLibre.html" class="relative flex flex-col items-center justify-between w-12 h-52 py-2.5 rounded-t-sm bg-light-tertiary text-light-on-tertiary book-shadow overflow-hidden">
+              <div class="w-full h-1 bg-black/20 shrink-0"></div>
+              <span class="spine-text font-headline text-label-sm whitespace-nowrap text-light-on-tertiary" data-design-text-token="label-sm">Rénovation salon</span>
+              <span class="material-symbols-outlined text-[14px] text-light-on-tertiary shrink-0">dashboard</span>
+            </a>
+
+            <!-- Spine 7: Notes rapides -->
+            <a href="../note-editor/EditeurDeNotes.html" class="relative flex flex-col items-center justify-between w-11 h-48 py-2.5 rounded-t-sm bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant book-shadow overflow-hidden">
+              <div class="w-full h-1 bg-light-surface-container-highest shrink-0"></div>
+              <span class="spine-text font-headline text-label-sm whitespace-nowrap text-light-on-surface" data-design-text-token="label-sm">Notes rapides</span>
+              <span class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums shrink-0" data-design-text-token="mono-sm">11</span>
+            </a>
+
+          </div>
+        </div>
+        <div class="relative -mt-2">
+          <div class="h-3 bg-shelf-oak rounded-t-sm"></div>
+          <div class="h-2.5 bg-shelf-oak-edge rounded-b-md shelf-shadow"></div>
+        </div>
+      </section>
+
+      <!-- Active Notebook Preview (1-column mobile stack) -->
+      <section aria-labelledby="active-mobile-title" class="flex flex-col gap-4">
+        <div class="flex items-center justify-between gap-3">
+          <div>
+            <h2 id="active-mobile-title" class="font-headline text-headline-md text-light-on-surface" data-design-text-token="headline-md">Recettes d&#39;automne</h2>
+            <p class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums" data-design-text-token="mono-sm">14 pages · Aujourd&#39;hui</p>
+          </div>
+          <a href="../note-editor/EditeurDeNotes.html" class="inline-flex items-center justify-center gap-1 min-h-[40px] px-4 py-2 rounded-full bg-light-primary text-light-on-primary font-label text-label-lg shrink-0" data-design-text-token="label-lg">
+            <span>Ouvrir</span>
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">arrow_forward</span>
+          </a>
+        </div>
+
+        <div class="grid grid-cols-1 gap-3">
+          <a href="../note-editor/EditeurDeNotes.html" data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="p-4 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant shadow-sm flex flex-col gap-2">
+            <div class="flex items-center justify-between">
+              <span class="font-mono text-mono-sm text-light-primary tabular-nums" data-design-text-token="mono-sm">Page 4</span>
+              <span class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums" data-design-text-token="mono-sm">Aujourd&#39;hui</span>
+            </div>
+            <h3 class="font-headline text-title-md text-light-on-surface" data-design-text-token="title-md">Tarte fine aux poires &amp; romarin</h3>
+            <p class="text-body-md text-light-on-surface-variant text-pretty" data-design-text-token="body-md">
+              Poires Conférence en lamelles fines et miel de châtaignier.
+            </p>
+          </a>
+
+          <a href="../note-editor/EditeurDeNotes.html" data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="p-4 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant shadow-sm flex flex-col gap-2">
+            <div class="flex items-center justify-between">
+              <span class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums" data-design-text-token="mono-sm">Page 3</span>
+              <span class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums" data-design-text-token="mono-sm">26 nov.</span>
+            </div>
+            <h3 class="font-headline text-title-md text-light-on-surface" data-design-text-token="title-md">Velouté de potimarron rôti</h3>
+            <p class="text-body-md text-light-on-surface-variant text-pretty" data-design-text-token="body-md">
+              Rôtir au four avec une gousse d&#39;ail en chemise et graines de courge.
+            </p>
+          </a>
+        </div>
+      </section>
+
+    </main>
+
+  </div>
+
+
+</body></html>

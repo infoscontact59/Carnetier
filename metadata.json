@@ -1,0 +1,6 @@
+{
+  "name": "Carnetier",
+  "description": "Étagère de carnets locale et hors ligne avec éditeur de notes sur papier pointillé et tableau libre au stylet.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

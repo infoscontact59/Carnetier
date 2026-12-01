@@ -1,0 +1,355 @@
+import { useEffect, useState } from 'react';
+import {
+  BindingColor,
+  CarnetierState,
+  Notebook,
+  NotebookMode,
+  NotePage,
+  PaperType,
+  ShelfCategory,
+} from './types';
+import {
+  formatCurrentDateLabel,
+  formatCurrentTime,
+  loadCarnetierState,
+  saveCarnetierState,
+} from './utils/storage';
+import { BookshelfView } from './components/BookshelfView';
+import { NewNotebookModal } from './components/NewNotebookModal';
+import { NoteEditorView } from './components/NoteEditorView';
+import { FreeCanvasView } from './components/FreeCanvasView';
+import { BackupExportModal } from './components/BackupExportModal';
+
+type ActiveScreen = 'shelf' | 'editor' | 'canvas';
+
+export default function App() {
+  const [state, setState] = useState<CarnetierState>(() => loadCarnetierState());
+  const [screen, setScreen] = useState<ActiveScreen>('shelf');
+  const [activeFilter, setActiveFilter] = useState<'all' | ShelfCategory>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [showNewModal, setShowNewModal] = useState(false);
+  const [showBackupModal, setShowBackupModal] = useState(false);
+
+  useEffect(() => {
+    if (state.autoBackup) {
+      saveCarnetierState(state);
+    }
+  }, [state]);
+
+  const updateStateWithNotebooks = (
+    updater: (notebooks: Notebook[]) => Notebook[],
+    extra?: Partial<CarnetierState>
+  ) => {
+    setState((prev) => ({
+      ...prev,
+      ...extra,
+      notebooks: updater(prev.notebooks),
+      lastBackupTime: prev.autoBackup ? formatCurrentTime() : prev.lastBackupTime,
+    }));
+  };
+
+  const activeNotebook =
+    state.notebooks.find((n) => n.id === state.selectedNotebookId) ||
+    state.notebooks[0];
+
+  const activePage =
+    activeNotebook?.pages.find((p) => p.id === activeNotebook.activePageId) ||
+    activeNotebook?.pages[0];
+
+  const handleSelectNotebook = (id: string) => {
+    setState((prev) => ({
+      ...prev,
+      selectedNotebookId: id,
+    }));
+  };
+
+  const handleSelectPageInNotebook = (notebookId: string, pageId: string) => {
+    updateStateWithNotebooks((notebooks) =>
+      notebooks.map((nb) =>
+        nb.id === notebookId ? { ...nb, activePageId: pageId } : nb
+      )
+    );
+  };
+
+  const handleOpenNotebook = (
+    notebookId: string,
+    mode?: NotebookMode,
+    pageId?: string
+  ) => {
+    const target = state.notebooks.find((n) => n.id === notebookId);
+    if (!target) return;
+    const resolvedMode = mode || target.defaultMode;
+    setState((prev) => ({
+      ...prev,
+      selectedNotebookId: notebookId,
+      notebooks: pageId
+        ? prev.notebooks.map((nb) =>
+            nb.id === notebookId ? { ...nb, activePageId: pageId } : nb
+          )
+        : prev.notebooks,
+    }));
+    setScreen(resolvedMode === 'canvas' ? 'canvas' : 'editor');
+  };
+
+  const handleCreateNotebook = (payload: {
+    title: string;
+    bindingColor: BindingColor;
+    defaultPaper: PaperType;
+    category: ShelfCategory;
+  }) => {
+    const id = `nb-${Date.now()}`;
+    const firstPageId = `${id}-p1`;
+    const isCanvas = payload.defaultPaper === 'canvas';
+    const pagePaper: Exclude<PaperType, 'canvas'> =
+      payload.defaultPaper === 'canvas' ? 'dotted' : payload.defaultPaper;
+
+    const newNotebook: Notebook = {
+      id,
+      title: payload.title,
+      category: payload.category,
+      bindingColor: payload.bindingColor,
+      defaultPaper: payload.defaultPaper,
+      defaultMode: isCanvas ? 'canvas' : 'page',
+      spineHeight: 'md',
+      spineWidth: 'sm',
+      updatedAtLabel: "Aujourd'hui",
+      activePageId: firstPageId,
+      boardTitle: 'Planche 1 · Libre',
+      boardCards: [
+        {
+          id: `${id}-b1`,
+          kind: 'sticky',
+          title: 'Premières idées',
+          color: 'butter',
+          rotation: -1,
+          pinned: true,
+          body: 'Glissez ce post-it ou ajoutez vos croquis sur le tableau libre.',
+          x: 0,
+          y: 0,
+          column: 'left',
+        },
+      ],
+      boardStrokes: [],
+      pages: [
+        {
+          id: firstPageId,
+          pageNumber: 1,
+          title: payload.title,
+          body: 'Première feuille prête pour vos notes, listes à cocher et croquis au stylet.',
+          updatedAtLabel: "Aujourd'hui",
+          timestampLabel: formatCurrentDateLabel(),
+          tags: ['nouveau'],
+          checklistTitle: 'À noter',
+          checklist: [
+            { id: `${id}-c1`, text: 'Première étape à définir', checked: false },
+          ],
+          sketchCaption: 'Zone de croquis prête pour le stylet.',
+          sketchStrokes: [],
+          paperType: pagePaper,
+        },
+      ],
+    };
+
+    setState((prev) => ({
+      ...prev,
+      notebooks: [...prev.notebooks, newNotebook],
+      selectedNotebookId: id,
+      lastBackupTime: prev.autoBackup ? formatCurrentTime() : prev.lastBackupTime,
+    }));
+    setShowNewModal(false);
+    setScreen(isCanvas ? 'canvas' : 'editor');
+  };
+
+  const handleAddPage = (notebookId: string, openEditorAfter = false) => {
+    const target = state.notebooks.find((n) => n.id === notebookId);
+    if (!target) return;
+    const nextNum =
+      target.pages.reduce((max, p) => Math.max(max, p.pageNumber), 0) + 1;
+    const newPageId = `${notebookId}-p${Date.now()}`;
+    const paper: Exclude<PaperType, 'canvas'> =
+      target.defaultPaper === 'canvas' ? 'dotted' : target.defaultPaper;
+
+    const newPage: NotePage = {
+      id: newPageId,
+      pageNumber: nextNum,
+      title: `Nouvelle note — Page ${nextNum}`,
+      body: '',
+      updatedAtLabel: "Aujourd'hui",
+      timestampLabel: formatCurrentDateLabel(),
+      tags: [],
+      checklistTitle: 'Liste à cocher',
+      checklist: [],
+      sketchCaption: '',
+      sketchStrokes: [],
+      paperType: paper,
+    };
+
+    updateStateWithNotebooks((notebooks) =>
+      notebooks.map((nb) =>
+        nb.id === notebookId
+          ? {
+              ...nb,
+              updatedAtLabel: "Modifié aujourd'hui",
+              activePageId: newPageId,
+              pages: [newPage, ...nb.pages],
+            }
+          : nb
+      )
+    );
+
+    if (openEditorAfter) {
+      setScreen('editor');
+    }
+  };
+
+  const handleUpdatePage = (notebookId: string, updatedPage: NotePage) => {
+    updateStateWithNotebooks((notebooks) =>
+      notebooks.map((nb) =>
+        nb.id === notebookId
+          ? {
+              ...nb,
+              updatedAtLabel: "Modifié aujourd'hui",
+              pages: nb.pages.map((p) =>
+                p.id === updatedPage.id
+                  ? { ...updatedPage, updatedAtLabel: "Aujourd'hui" }
+                  : p
+              ),
+            }
+          : nb
+      )
+    );
+  };
+
+  const handleToggleChecklistItem = (
+    notebookId: string,
+    pageId: string,
+    itemId: string
+  ) => {
+    updateStateWithNotebooks((notebooks) =>
+      notebooks.map((nb) =>
+        nb.id === notebookId
+          ? {
+              ...nb,
+              updatedAtLabel: "Modifié aujourd'hui",
+              pages: nb.pages.map((p) =>
+                p.id === pageId
+                  ? {
+                      ...p,
+                      checklist: p.checklist.map((item) =>
+                        item.id === itemId
+                          ? { ...item, checked: !item.checked }
+                          : item
+                      ),
+                    }
+                  : p
+              ),
+            }
+          : nb
+      )
+    );
+  };
+
+  const handleUpdateNotebook = (updatedNotebook: Notebook) => {
+    updateStateWithNotebooks((notebooks) =>
+      notebooks.map((nb) =>
+        nb.id === updatedNotebook.id
+          ? { ...updatedNotebook, updatedAtLabel: "Modifié aujourd'hui" }
+          : nb
+      )
+    );
+  };
+
+  const handleToggleAutoBackup = () => {
+    setState((prev) => {
+      const nextState: CarnetierState = {
+        ...prev,
+        autoBackup: !prev.autoBackup,
+        lastBackupTime: !prev.autoBackup ? formatCurrentTime() : prev.lastBackupTime,
+      };
+      saveCarnetierState(nextState);
+      return nextState;
+    });
+  };
+
+  const handleImportNotebooks = (imported: Notebook[]) => {
+    setState((prev) => {
+      const nextState: CarnetierState = {
+        ...prev,
+        notebooks: imported,
+        selectedNotebookId: imported[0]?.id || prev.selectedNotebookId,
+        lastBackupTime: formatCurrentTime(),
+      };
+      saveCarnetierState(nextState);
+      return nextState;
+    });
+  };
+
+  return (
+    <>
+      {screen === 'shelf' && (
+        <BookshelfView
+          notebooks={state.notebooks}
+          selectedNotebookId={state.selectedNotebookId}
+          activeFilter={activeFilter}
+          searchQuery={searchQuery}
+          onSelectFilter={setActiveFilter}
+          onSearchChange={setSearchQuery}
+          onSelectNotebook={handleSelectNotebook}
+          onSelectPageInNotebook={handleSelectPageInNotebook}
+          onToggleChecklistItem={handleToggleChecklistItem}
+          onOpenNotebook={handleOpenNotebook}
+          onOpenNewModal={() => setShowNewModal(true)}
+          onOpenBackupModal={() => setShowBackupModal(true)}
+          onAddPage={(id) => handleAddPage(id, true)}
+        />
+      )}
+
+      {screen === 'editor' && activeNotebook && activePage && (
+        <NoteEditorView
+          notebook={activeNotebook}
+          page={activePage}
+          onBackToShelf={() => setScreen('shelf')}
+          onSwitchMode={(mode) =>
+            setScreen(mode === 'canvas' ? 'canvas' : 'editor')
+          }
+          onSelectPage={(pageId) =>
+            handleSelectPageInNotebook(activeNotebook.id, pageId)
+          }
+          onAddPage={() => handleAddPage(activeNotebook.id, false)}
+          onUpdatePage={(updatedPage) =>
+            handleUpdatePage(activeNotebook.id, updatedPage)
+          }
+          onOpenBackupModal={() => setShowBackupModal(true)}
+        />
+      )}
+
+      {screen === 'canvas' && activeNotebook && (
+        <FreeCanvasView
+          notebook={activeNotebook}
+          onBackToShelf={() => setScreen('shelf')}
+          onSwitchMode={(mode) =>
+            setScreen(mode === 'canvas' ? 'canvas' : 'editor')
+          }
+          onUpdateNotebook={handleUpdateNotebook}
+          onOpenBackupModal={() => setShowBackupModal(true)}
+        />
+      )}
+
+      {showNewModal && (
+        <NewNotebookModal
+          onClose={() => setShowNewModal(false)}
+          onCreate={handleCreateNotebook}
+        />
+      )}
+
+      {showBackupModal && (
+        <BackupExportModal
+          state={state}
+          onClose={() => setShowBackupModal(false)}
+          onToggleAutoBackup={handleToggleAutoBackup}
+          onImportNotebooks={handleImportNotebooks}
+        />
+      )}
+    </>
+  );
+}

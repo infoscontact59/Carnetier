@@ -1,0 +1,200 @@
+@import "tailwindcss";
+
+@theme {
+  /* Custom Domain Palette */
+  --color-shelf-oak: #D8BA9B;
+  --color-shelf-oak-edge: #B69370;
+  --color-notebook-sage: #2F5D50;
+  --color-notebook-ochre: #B87A24;
+  --color-notebook-slate: #374B63;
+  --color-notebook-plum: #6B3A4E;
+  --color-sticky-butter: #FDEEA8;
+  --color-sticky-mint: #D8EFE4;
+  --color-sticky-blush: #FADCD4;
+
+  /* Light Theme Surface & Brand Tokens */
+  --color-light-primary: #98391D;
+  --color-light-on-primary: #FFFFFF;
+  --color-light-primary-container: #B85032;
+  --color-light-on-primary-container: #FFF2EF;
+  --color-light-secondary: #855142;
+  --color-light-on-secondary: #FFFFFF;
+  --color-light-secondary-container: #FEB9A6;
+  --color-light-on-secondary-container: #5C3024;
+  --color-light-tertiary: #00616B;
+  --color-light-on-tertiary: #FFFFFF;
+  --color-light-tertiary-container: #007C88;
+  --color-light-on-tertiary-container: #DEFAFF;
+  --color-light-error: #BA1A1A;
+  --color-light-on-error: #FFFFFF;
+  --color-light-error-container: #FFDAD6;
+  --color-light-on-error-container: #93000A;
+  --color-light-background: #FFF8F6;
+  --color-light-on-background: #241916;
+  --color-light-surface: #FFF8F6;
+  --color-light-surface-dim: #EAD6D1;
+  --color-light-surface-bright: #FFF8F6;
+  --color-light-surface-container-lowest: #FFFFFF;
+  --color-light-surface-container-low: #FFF1ED;
+  --color-light-surface-container: #FEE9E4;
+  --color-light-surface-container-high: #F8E4DF;
+  --color-light-surface-container-highest: #F2DED9;
+  --color-light-on-surface: #241916;
+  --color-light-surface-variant: #FADCD4;
+  --color-light-on-surface-variant: #57423D;
+  --color-light-outline: #8A726B;
+  --color-light-outline-variant: #DDC0B9;
+  --color-light-inverse-surface: #3A2E2B;
+  --color-light-inverse-on-surface: #FFEDE8;
+  --color-light-inverse-primary: #FFB5A0;
+
+  /* Typography */
+  --font-display: "Noto Serif", Georgia, serif;
+  --font-headline: "Noto Serif", Georgia, serif;
+  --font-title: "PT Sans", sans-serif;
+  --font-body: "PT Sans", sans-serif;
+  --font-label: "PT Sans", sans-serif;
+  --font-mono: "Source Code Pro", monospace;
+
+  /* Spacing tokens */
+  --spacing-page-margin: 28px;
+}
+
+@layer base {
+  body {
+    font-family: var(--font-body);
+    background-color: var(--color-light-surface);
+    color: var(--color-light-on-surface);
+  }
+}
+
+/* Material Symbols Outlined */
+.material-symbols-outlined {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  line-height: 1 !important;
+  box-sizing: content-box;
+  overflow: hidden;
+  white-space: nowrap;
+  direction: ltr;
+  vertical-align: middle;
+  font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+}
+
+.material-symbols-filled {
+  font-variation-settings: 'FILL' 1, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+}
+
+/* Physical Bookshelf Shadows & Paper Textures */
+.shelf-shadow {
+  box-shadow: 0 12px 20px -6px rgba(36, 25, 22, 0.16), 0 4px 6px -2px rgba(36, 25, 22, 0.08);
+}
+
+.book-shadow {
+  box-shadow: 3px 4px 10px -2px rgba(36, 25, 22, 0.22), 1px 2px 4px rgba(36, 25, 22, 0.12);
+}
+
+.spine-text {
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+}
+
+.dot-paper {
+  background-image: radial-gradient(#DDC0B9 1.25px, transparent 1.25px);
+  background-size: 24px 24px;
+}
+
+.lined-paper {
+  background-image: linear-gradient(to bottom, transparent 27px, #EAE0DC 28px);
+  background-size: 100% 28px;
+}
+
+.canvas-dots {
+  background-image: radial-gradient(#C1A59E 1.2px, transparent 1.2px);
+  background-size: 28px 28px;
+}
+
+/* Typography token helpers matching Stitch design scale */
+.text-display-lg {
+  font-size: 40px;
+  line-height: 46px;
+  letter-spacing: -0.5px;
+  font-weight: 700;
+}
+
+.text-display-lg-mobile {
+  font-size: 30px;
+  line-height: 36px;
+  letter-spacing: -0.25px;
+  font-weight: 700;
+}
+
+.text-headline-lg {
+  font-size: 28px;
+  line-height: 34px;
+  letter-spacing: -0.25px;
+  font-weight: 600;
+}
+
+.text-headline-md {
+  font-size: 22px;
+  line-height: 28px;
+  letter-spacing: 0px;
+  font-weight: 600;
+}
+
+.text-title-lg {
+  font-size: 18px;
+  line-height: 24px;
+  letter-spacing: 0px;
+  font-weight: 700;
+}
+
+.text-title-md {
+  font-size: 16px;
+  line-height: 22px;
+  letter-spacing: 0px;
+  font-weight: 700;
+}
+
+.text-body-lg {
+  font-size: 17px;
+  line-height: 26px;
+  letter-spacing: 0px;
+  font-weight: 400;
+}
+
+.text-body-md {
+  font-size: 15px;
+  line-height: 22px;
+  letter-spacing: 0px;
+  font-weight: 400;
+}
+
+.text-label-lg {
+  font-size: 14px;
+  line-height: 20px;
+  letter-spacing: 0.1px;
+  font-weight: 700;
+}
+
+.text-label-sm {
+  font-size: 12px;
+  line-height: 16px;
+  letter-spacing: 0.2px;
+  font-weight: 700;
+}
+
+.text-mono-sm {
+  font-size: 12px;
+  line-height: 16px;
+  letter-spacing: 0px;
+  font-weight: 500;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+}
