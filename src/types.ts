@@ -72,6 +72,8 @@ export interface NotePage {
   sketchStrokes: StrokePath[];
   pageStrokes?: StrokePath[];
   paperType: Exclude<PaperType, 'canvas'>;
+  sheetWidth?: 'standard' | 'wide' | 'full';
+  sheetMinHeight?: number;
 }
 
 export interface BoardCard {

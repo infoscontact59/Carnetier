@@ -58,15 +58,21 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
   const [draftSketchPoints, setDraftSketchPoints] = useState<StrokePoint[]>([]);
   const [activeSketchCardId, setActiveSketchCardId] = useState<string | null>(null);
   const [draggingCardId, setDraggingCardId] = useState<string | null>(null);
+  const [liveDragOffset, setLiveDragOffset] = useState<{
+    cardId: string;
+    dx: number;
+    dy: number;
+  } | null>(null);
 
   const [undoStack, setUndoStack] = useState<Notebook[]>([]);
   const [redoStack, setRedoStack] = useState<Notebook[]>([]);
 
   const dragOriginRef = useRef<{
+    cardId: string;
     startX: number;
     startY: number;
-    origX: number;
-    origY: number;
+    dx: number;
+    dy: number;
   } | null>(null);
   const boardSvgRef = useRef<SVGSVGElement | null>(null);
   const isDrawingBoardRef = useRef(false);
@@ -74,7 +80,6 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
   const isDrawingSketchRef = useRef(false);
   const isErasingSketchRef = useRef(false);
   const eraseSnapshotPushedRef = useRef(false);
-  const dragSnapshotPushedRef = useRef(false);
   const lastNotebookIdRef = useRef<string>(notebook.id);
 
   useEffect(() => {
@@ -207,48 +212,78 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
     });
   };
 
-  // Dragging cards when tool === 'move'
-  const startDragCard = (e: React.PointerEvent, card: BoardCard) => {
-    if (tool !== 'move') return;
-    const tag = (e.target as HTMLElement).tagName.toLowerCase();
-    if (['input', 'textarea', 'button', 'svg', 'path', 'span'].includes(tag)) {
-      if ((e.target as HTMLElement).closest('button')) return;
-      if (['input', 'textarea', 'button', 'svg', 'path'].includes(tag)) return;
+  // Dragging cards smoothly (from dedicated drag handle or non-input card background)
+  const beginCardDrag = (
+    e: React.PointerEvent,
+    card: BoardCard,
+    captureEl: Element
+  ) => {
+    e.preventDefault();
+    e.stopPropagation();
+    try {
+      captureEl.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore if pointer capture is unsupported
     }
-    e.currentTarget.setPointerCapture(e.pointerId);
+    setTool('move');
     setDraggingCardId(card.id);
-    dragSnapshotPushedRef.current = false;
+    setLiveDragOffset({ cardId: card.id, dx: 0, dy: 0 });
     dragOriginRef.current = {
+      cardId: card.id,
       startX: e.clientX,
       startY: e.clientY,
-      origX: card.x,
-      origY: card.y,
+      dx: 0,
+      dy: 0,
     };
   };
 
-  const moveDragCard = (e: React.PointerEvent, cardId: string) => {
-    if (draggingCardId !== cardId || !dragOriginRef.current) return;
-    const scale = zoom / 100;
-    const dx = (e.clientX - dragOriginRef.current.startX) / scale;
-    const dy = (e.clientY - dragOriginRef.current.startY) / scale;
-    const { origX, origY } = dragOriginRef.current;
-    const recordUndo = !dragSnapshotPushedRef.current;
-    dragSnapshotPushedRef.current = true;
-    updateCard(
-      cardId,
-      (c) => ({
-        ...c,
-        x: Math.round(origX + dx),
-        y: Math.round(origY + dy),
-      }),
-      recordUndo
-    );
+  const startDragFromHandle = (e: React.PointerEvent, card: BoardCard) => {
+    beginCardDrag(e, card, e.currentTarget);
   };
 
-  const endDragCard = () => {
+  const startDragCard = (e: React.PointerEvent, card: BoardCard) => {
+    if (tool !== 'move') return;
+    const target = e.target as HTMLElement;
+    if (target.closest('[data-drag-handle="true"]')) return;
+    if (target.closest('input, textarea, button, svg, path, a')) return;
+    beginCardDrag(e, card, e.currentTarget);
+  };
+
+  const moveDragCard = (e: React.PointerEvent, cardId: string) => {
+    const origin = dragOriginRef.current;
+    if (!origin || origin.cardId !== cardId) return;
+    e.preventDefault();
+    const scale = zoom / 100;
+    const dx = Math.round((e.clientX - origin.startX) / scale);
+    const dy = Math.round((e.clientY - origin.startY) / scale);
+    origin.dx = dx;
+    origin.dy = dy;
+    setLiveDragOffset({ cardId, dx, dy });
+  };
+
+  const endDragCard = (cardId?: string) => {
+    const origin = dragOriginRef.current;
+    if (origin && (!cardId || origin.cardId === cardId)) {
+      const { dx, dy, cardId: targetId } = origin;
+      dragOriginRef.current = null;
+      setDraggingCardId(null);
+      setLiveDragOffset(null);
+      if (dx !== 0 || dy !== 0) {
+        updateCard(
+          targetId,
+          (c) => ({
+            ...c,
+            x: c.x + dx,
+            y: c.y + dy,
+          }),
+          true
+        );
+      }
+      return;
+    }
     setDraggingCardId(null);
+    setLiveDragOffset(null);
     dragOriginRef.current = null;
-    dragSnapshotPushedRef.current = false;
   };
 
   // Board-level stylus drawing & erasing (viewBox 0 0 1000 1000, preserveAspectRatio="none")
@@ -346,8 +381,27 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
   };
 
   const renderCard = (card: BoardCard) => {
+    const isDraggingThis = draggingCardId === card.id;
+    const offsetX =
+      liveDragOffset && liveDragOffset.cardId === card.id
+        ? liveDragOffset.dx
+        : 0;
+    const offsetY =
+      liveDragOffset && liveDragOffset.cardId === card.id
+        ? liveDragOffset.dy
+        : 0;
+    const currentX = card.x + offsetX;
+    const currentY = card.y + offsetY;
+    const tiltDeg =
+      card.kind === 'sticky'
+        ? card.rotation && card.rotation > 0
+          ? 1
+          : -1
+        : 0;
     const styleTransform = {
-      transform: `translate(${card.x}px, ${card.y}px)`,
+      transform: `translate3d(${currentX}px, ${currentY}px, 0)${
+        tiltDeg ? ` rotate(${isDraggingThis ? 0 : tiltDeg}deg)` : ''
+      }`,
     };
 
     if (card.kind === 'sketch') {
@@ -357,13 +411,32 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
           key={card.id}
           onPointerDown={(e) => startDragCard(e, card)}
           onPointerMove={(e) => moveDragCard(e, card.id)}
-          onPointerUp={endDragCard}
+          onPointerUp={() => endDragCard(card.id)}
+          onPointerCancel={() => endDragCard(card.id)}
           style={styleTransform}
-          className={`relative p-5 sm:p-6 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant shadow-md flex flex-col gap-4 ${
-            tool === 'move' ? 'cursor-grab active:cursor-grabbing' : ''
-          }`}
+          className={`relative p-5 sm:p-6 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant flex flex-col gap-4 ${
+            isDraggingThis
+              ? 'z-30 shadow-xl ring-2 ring-light-primary/40 cursor-grabbing'
+              : 'shadow-md'
+          } ${tool === 'move' && !isDraggingThis ? 'cursor-grab' : ''}`}
         >
-          <header className="flex items-start justify-between gap-3">
+          <header className="flex items-start justify-between gap-2">
+            <button
+              type="button"
+              data-drag-handle="true"
+              onPointerDown={(e) => startDragFromHandle(e, card)}
+              onPointerMove={(e) => moveDragCard(e, card.id)}
+              onPointerUp={() => endDragCard(card.id)}
+              onPointerCancel={() => endDragCard(card.id)}
+              style={{ touchAction: 'none' }}
+              aria-label="Déplacer cette fiche"
+              title="Glisser pour déplacer"
+              className="touch-none shrink-0 w-8 h-8 -ml-1 rounded-md inline-flex items-center justify-center text-light-on-surface-variant hover:bg-light-surface-container cursor-grab active:cursor-grabbing select-none"
+            >
+              <span className="material-symbols-outlined text-[19px]">
+                drag_indicator
+              </span>
+            </button>
             <div className="min-w-0 flex-1">
               <input
                 type="text"
@@ -575,13 +648,32 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
           key={card.id}
           onPointerDown={(e) => startDragCard(e, card)}
           onPointerMove={(e) => moveDragCard(e, card.id)}
-          onPointerUp={endDragCard}
+          onPointerUp={() => endDragCard(card.id)}
+          onPointerCancel={() => endDragCard(card.id)}
           style={styleTransform}
-          className={`w-full p-5 rounded-lg bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant shadow-md flex flex-col gap-2 ${
-            tool === 'move' ? 'cursor-grab active:cursor-grabbing' : ''
-          }`}
+          className={`relative w-full p-5 rounded-lg bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant flex flex-col gap-2 ${
+            isDraggingThis
+              ? 'z-30 shadow-xl ring-2 ring-light-primary/40 cursor-grabbing'
+              : 'shadow-md'
+          } ${tool === 'move' && !isDraggingThis ? 'cursor-grab' : ''}`}
         >
           <header className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              data-drag-handle="true"
+              onPointerDown={(e) => startDragFromHandle(e, card)}
+              onPointerMove={(e) => moveDragCard(e, card.id)}
+              onPointerUp={() => endDragCard(card.id)}
+              onPointerCancel={() => endDragCard(card.id)}
+              style={{ touchAction: 'none' }}
+              aria-label="Déplacer le bloc"
+              title="Glisser pour déplacer"
+              className="touch-none shrink-0 w-8 h-8 -ml-1 rounded-md inline-flex items-center justify-center text-light-on-surface-variant hover:bg-light-surface-container cursor-grab active:cursor-grabbing select-none"
+            >
+              <span className="material-symbols-outlined text-[19px]">
+                drag_indicator
+              </span>
+            </button>
             <input
               type="text"
               value={card.title}
@@ -592,7 +684,7 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
                   false
                 )
               }
-              className="flex-1 bg-transparent border-0 p-0 font-headline text-title-md text-light-on-surface focus:outline-none"
+              className="flex-1 bg-transparent border-0 p-0 font-headline text-title-md text-light-on-surface focus:outline-none min-w-0"
             />
             <button
               type="button"
@@ -622,10 +714,6 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
 
     // Sticky note card
     const bgClass = STICKY_BG[card.color || 'butter'];
-    const tiltClass =
-      card.rotation && card.rotation > 0
-        ? 'rotate-1 hover:rotate-0'
-        : '-rotate-1 hover:rotate-0';
     const isCompactRight =
       card.id === 'crq-card-4' || (card.checklist && card.column === 'right');
 
@@ -634,14 +722,66 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
         key={card.id}
         onPointerDown={(e) => startDragCard(e, card)}
         onPointerMove={(e) => moveDragCard(e, card.id)}
-        onPointerUp={endDragCard}
+        onPointerUp={() => endDragCard(card.id)}
+        onPointerCancel={() => endDragCard(card.id)}
         style={styleTransform}
-        className={`${
+        className={`relative ${
           isCompactRight ? 'w-full sm:w-72 self-end' : 'w-full'
-        } p-5 rounded-md ${bgClass} text-light-on-surface border border-light-outline-variant shadow-md ${tiltClass} transition-transform duration-150 flex flex-col gap-2.5 ${
-          tool === 'move' ? 'cursor-grab active:cursor-grabbing' : ''
-        }`}
+        } p-5 pt-3 rounded-md ${bgClass} text-light-on-surface border border-light-outline-variant flex flex-col gap-2.5 ${
+          isDraggingThis
+            ? 'z-30 shadow-xl ring-2 ring-light-primary/40 cursor-grabbing'
+            : 'shadow-md'
+        } ${tool === 'move' && !isDraggingThis ? 'cursor-grab' : ''}`}
       >
+        {/* Dedicated tactile top drag grip bar for Post-its */}
+        <div
+          data-drag-handle="true"
+          onPointerDown={(e) => startDragFromHandle(e, card)}
+          onPointerMove={(e) => moveDragCard(e, card.id)}
+          onPointerUp={() => endDragCard(card.id)}
+          onPointerCancel={() => endDragCard(card.id)}
+          style={{ touchAction: 'none' }}
+          title="Glisser pour déplacer le post-it"
+          aria-label="Glisser pour déplacer le post-it"
+          className="touch-none -mx-2 px-2 py-1 rounded flex items-center justify-between text-light-on-surface-variant/80 hover:bg-black/5 cursor-grab active:cursor-grabbing select-none"
+        >
+          <span className="inline-flex items-center gap-1 font-label text-label-sm">
+            <span className="material-symbols-outlined text-[17px]">
+              drag_indicator
+            </span>
+            <span>Déplacer</span>
+          </span>
+          <div className="flex items-center gap-1 shrink-0">
+            {card.pinned && (
+              <span className="material-symbols-outlined text-[16px] text-light-on-surface-variant">
+                push_pin
+              </span>
+            )}
+            <button
+              type="button"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={() => handleCycleStickyColor(card.id)}
+              aria-label="Changer la couleur du post-it"
+              title="Changer la couleur"
+              className="w-7 h-7 rounded-full inline-flex items-center justify-center text-light-on-surface-variant hover:bg-black/10 transition-colors"
+            >
+              <span className="material-symbols-outlined text-[16px]">
+                palette
+              </span>
+            </button>
+            <button
+              type="button"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={() => handleDeleteCard(card.id)}
+              aria-label="Supprimer le post-it"
+              title="Supprimer le post-it"
+              className="w-7 h-7 rounded-full inline-flex items-center justify-center text-light-on-surface-variant hover:text-light-error hover:bg-black/10 transition-colors"
+            >
+              <span className="material-symbols-outlined text-[17px]">close</span>
+            </button>
+          </div>
+        </div>
+
         <header className="flex items-center justify-between gap-2">
           <input
             type="text"
@@ -655,33 +795,6 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
             }
             className="flex-1 bg-transparent border-0 p-0 font-headline text-title-md text-light-on-surface focus:outline-none min-w-0"
           />
-          <div className="flex items-center gap-1 shrink-0">
-            {card.pinned && (
-              <span className="material-symbols-outlined text-[17px] text-light-on-surface-variant">
-                push_pin
-              </span>
-            )}
-            <button
-              type="button"
-              onClick={() => handleCycleStickyColor(card.id)}
-              aria-label="Changer la couleur du post-it"
-              title="Changer la couleur"
-              className="w-7 h-7 rounded-full inline-flex items-center justify-center text-light-on-surface-variant hover:bg-black/10 transition-colors"
-            >
-              <span className="material-symbols-outlined text-[16px]">
-                palette
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => handleDeleteCard(card.id)}
-              aria-label="Supprimer le post-it"
-              title="Supprimer le post-it"
-              className="w-7 h-7 rounded-full inline-flex items-center justify-center text-light-on-surface-variant hover:text-light-error hover:bg-black/10 transition-colors"
-            >
-              <span className="material-symbols-outlined text-[17px]">close</span>
-            </button>
-          </div>
         </header>
 
         {card.bullets && (
@@ -920,9 +1033,9 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
       )}
 
       {/* Freeform Spatial Board */}
-      <main className="flex-1 px-4 sm:px-8 py-6 sm:py-8 pb-28 overflow-x-hidden">
+      <main className="flex-1 px-4 sm:px-8 py-6 sm:py-8 pb-32 overflow-x-auto">
         <div
-          className="relative max-w-4xl mx-auto min-h-[540px] transition-transform duration-150 origin-top"
+          className="relative max-w-4xl mx-auto min-h-[680px] transition-transform duration-150 origin-top"
           style={{ transform: `scale(${zoom / 100})` }}
         >
           {/* Board Freehand Annotation Layer */}

@@ -118,6 +118,7 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
   const pageOverlaySvgRef = useRef<SVGSVGElement | null>(null);
   const sketchSvgRef = useRef<SVGSVGElement | null>(null);
   const editorRef = useRef<HTMLDivElement | null>(null);
+  const articleRef = useRef<HTMLElement | null>(null);
   const lastLoadedPageKeyRef = useRef<string>('');
   const isDrawingPageRef = useRef(false);
   const isDrawingSketchRef = useRef(false);
@@ -126,8 +127,19 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
   const eraseSnapshotPushedRef = useRef(false);
   const lastTextUndoTimeRef = useRef<number>(0);
 
+  // Sheet resize state
+  const [liveSheetHeight, setLiveSheetHeight] = useState<number | null>(null);
+  const sheetResizeRef = useRef<{
+    startY: number;
+    origHeight: number;
+    currentHeight: number;
+  } | null>(null);
+
   const pageStyle = page.textStyle || DEFAULT_TEXT_STYLE;
   const pageStrokes = page.pageStrokes || [];
+  const sheetWidth = page.sheetWidth || 'standard';
+  const baseSheetHeight = page.sheetMinHeight ?? 540;
+  const effectiveSheetHeight = liveSheetHeight ?? baseSheetHeight;
 
   // Sync contentEditable HTML when switching pages or invoking Undo/Redo
   const syncEditorDom = useCallback((targetPage: NotePage) => {
@@ -189,6 +201,58 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
     const idx = order.indexOf(page.paperType);
     const next = order[(idx + 1) % order.length];
     commitPageChange({ ...page, paperType: next });
+  };
+
+  const cycleSheetWidth = () => {
+    const order: Array<'standard' | 'wide' | 'full'> = ['standard', 'wide', 'full'];
+    const idx = order.indexOf(sheetWidth);
+    const next = order[(idx + 1) % order.length];
+    commitPageChange({ ...page, sheetWidth: next }, false);
+  };
+
+  const adjustSheetHeight = (delta: number) => {
+    const nextHeight = Math.max(320, Math.min(2600, baseSheetHeight + delta));
+    commitPageChange({ ...page, sheetMinHeight: nextHeight }, false);
+  };
+
+  const handleSheetResizePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore if pointer capture is unsupported
+    }
+    const measured =
+      articleRef.current?.getBoundingClientRect().height ?? baseSheetHeight;
+    const origHeight = Math.max(baseSheetHeight, Math.round(measured));
+    sheetResizeRef.current = {
+      startY: e.clientY,
+      origHeight,
+      currentHeight: origHeight,
+    };
+    setLiveSheetHeight(origHeight);
+  };
+
+  const handleSheetResizePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const state = sheetResizeRef.current;
+    if (!state) return;
+    e.preventDefault();
+    const next = Math.max(
+      320,
+      Math.min(2600, Math.round(state.origHeight + (e.clientY - state.startY)))
+    );
+    state.currentHeight = next;
+    setLiveSheetHeight(next);
+  };
+
+  const handleSheetResizePointerUp = () => {
+    const state = sheetResizeRef.current;
+    if (!state) return;
+    const finalHeight = state.currentHeight;
+    sheetResizeRef.current = null;
+    setLiveSheetHeight(null);
+    commitPageChange({ ...page, sheetMinHeight: finalHeight }, false);
   };
 
   // Rich text editor synchronization
@@ -544,11 +608,24 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
     page.showSketchBlock ??
     (page.sketchStrokes.length > 0 || Boolean(page.sketchCaption));
 
+  const sheetWidthClass =
+    sheetWidth === 'full'
+      ? 'max-w-none w-full'
+      : sheetWidth === 'wide'
+        ? 'max-w-5xl w-full'
+        : 'max-w-3xl w-full';
+  const sheetWidthLabel =
+    sheetWidth === 'full'
+      ? 'Pleine page'
+      : sheetWidth === 'wide'
+        ? 'Feuille large'
+        : 'Standard';
+
   return (
     <div className="min-h-screen flex flex-col bg-light-surface-container text-light-on-surface">
       {/* Contextual Editor Top Bar */}
       <header className="sticky top-0 z-30 bg-light-surface border-b border-light-outline-variant px-4 sm:px-6 py-3 no-print">
-        <div className="max-w-4xl mx-auto flex flex-wrap items-center justify-between gap-3 sm:gap-4">
+        <div className="max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-3 sm:gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -628,7 +705,25 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
           </div>
 
           {/* Contextual Actions */}
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={cycleSheetWidth}
+              title="Agrandir ou ajuster la largeur de la feuille"
+              className={`inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-full border transition-colors ${
+                sheetWidth !== 'standard'
+                  ? 'bg-light-primary text-light-on-primary border-light-primary'
+                  : 'bg-light-surface-container-low text-light-on-surface border-light-outline-variant hover:bg-light-surface-container-high'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                {sheetWidth === 'full' ? 'close_fullscreen' : 'open_in_full'}
+              </span>
+              <span className="font-label text-label-sm whitespace-nowrap">
+                {sheetWidthLabel}
+              </span>
+            </button>
+
             <button
               type="button"
               onClick={cyclePaperType}
@@ -674,7 +769,7 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
 
       {/* Contextual Sub-Toolbar: Typography & Formatting OR Stylus/Highlighter/Eraser Options */}
       <div className="bg-light-surface-container-low border-b border-light-outline-variant px-4 sm:px-6 py-2 no-print">
-        <div className="max-w-3xl mx-auto flex flex-wrap items-center justify-between gap-2">
+        <div className={`${sheetWidthClass} mx-auto flex flex-wrap items-center justify-between gap-2 transition-all duration-150`}>
           {activeTool === 'text' ? (
             <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 w-full">
               {/* Font family */}
@@ -932,9 +1027,11 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
       </div>
 
       {/* Paper Writing Surface */}
-      <main className="flex-1 px-4 sm:px-6 py-6 sm:py-8 pb-28">
+      <main className="flex-1 px-3 sm:px-6 py-6 sm:py-8 pb-28">
         <article
-          className={`relative max-w-3xl mx-auto rounded-lg bg-light-surface-container-lowest border border-light-outline-variant shadow-sm p-6 sm:p-10 flex flex-col gap-6 ${
+          ref={articleRef}
+          style={{ minHeight: `${effectiveSheetHeight}px` }}
+          className={`relative ${sheetWidthClass} mx-auto rounded-lg bg-light-surface-container-lowest border border-light-outline-variant shadow-sm p-6 sm:p-10 pb-14 flex flex-col gap-6 transition-[max-width] duration-150 ${
             page.paperType === 'dotted'
               ? 'dot-paper'
               : page.paperType === 'lined'
@@ -1039,7 +1136,7 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
           </div>
 
           {/* Editable Note Title & Rich-Text Body */}
-          <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-3 flex-1">
             <input
               type="text"
               value={page.title}
@@ -1070,7 +1167,7 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
                 textAlign: pageStyle.textAlign,
                 lineHeight: 1.6,
               }}
-              className="w-full min-h-[110px] bg-transparent border-0 p-0 max-w-prose focus:outline-none empty:before:content-[attr(data-placeholder)] empty:before:text-light-outline"
+              className="w-full flex-1 min-h-[260px] bg-transparent border-0 p-0 focus:outline-none empty:before:content-[attr(data-placeholder)] empty:before:text-light-outline"
             />
           </div>
 
@@ -1302,6 +1399,49 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
               </button>
             </figure>
           )}
+
+          {/* Bottom Sheet Resize Bar & Expand Controls */}
+          <div
+            onPointerDown={handleSheetResizePointerDown}
+            onPointerMove={handleSheetResizePointerMove}
+            onPointerUp={handleSheetResizePointerUp}
+            onPointerCancel={handleSheetResizePointerUp}
+            style={{ touchAction: 'none' }}
+            title="Glisser vers le bas pour agrandir la feuille"
+            className="relative z-30 touch-none mt-auto pt-3 border-t border-dashed border-light-outline-variant/70 flex flex-wrap items-center justify-between gap-2 text-light-on-surface-variant cursor-ns-resize select-none no-print"
+          >
+            <span className="inline-flex items-center gap-1.5 font-mono text-mono-sm">
+              <span className="material-symbols-outlined text-[16px]">
+                drag_handle
+              </span>
+              <span>Glisser pour ajuster la hauteur ({effectiveSheetHeight} px)</span>
+            </span>
+
+            <div
+              className="flex items-center gap-1.5"
+              onPointerDown={(e) => e.stopPropagation()}
+            >
+              <button
+                type="button"
+                onClick={() => adjustSheetHeight(-240)}
+                disabled={baseSheetHeight <= 320}
+                aria-label="Réduire la hauteur de la feuille"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-light-surface-container-low border border-light-outline-variant hover:border-light-primary disabled:opacity-40 font-label text-label-sm text-light-on-surface transition-colors"
+              >
+                <span className="material-symbols-outlined text-[15px]">remove</span>
+                <span>Réduire</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => adjustSheetHeight(240)}
+                aria-label="Agrandir la hauteur de la feuille"
+                className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-light-surface-container-low border border-light-outline-variant hover:border-light-primary font-label text-label-sm text-light-primary transition-colors"
+              >
+                <span className="material-symbols-outlined text-[15px]">add</span>
+                <span>Agrandir la feuille</span>
+              </button>
+            </div>
+          </div>
         </article>
       </main>
 
