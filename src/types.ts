@@ -17,7 +17,7 @@ export type BindingColor =
 
 export type PaperType = 'dotted' | 'lined' | 'blank' | 'canvas';
 
-export type NotebookMode = 'page' | 'canvas';
+export type NotebookMode = 'page' | 'document' | 'canvas';
 
 export type StickyColor = 'butter' | 'mint' | 'blush';
 
@@ -60,6 +60,7 @@ export interface NotePage {
   title: string;
   body: string;
   bodyHtml?: string;
+  documentHtml?: string;
   textStyle?: NoteTextStyle;
   updatedAtLabel: string;
   timestampLabel: string;
@@ -67,9 +68,11 @@ export interface NotePage {
   showChecklist?: boolean;
   checklistTitle?: string;
   checklist: ChecklistItem[];
+  checklistPos?: { x: number; y: number };
   showSketchBlock?: boolean;
   sketchCaption?: string;
   sketchStrokes: StrokePath[];
+  sketchPos?: { x: number; y: number };
   pageStrokes?: StrokePath[];
   paperType: Exclude<PaperType, 'canvas'>;
   sheetWidth?: 'standard' | 'wide' | 'full';

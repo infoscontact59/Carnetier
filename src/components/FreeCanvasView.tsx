@@ -17,6 +17,7 @@ interface FreeCanvasViewProps {
   notebook: Notebook;
   onBackToShelf: () => void;
   onSwitchMode: (mode: NotebookMode) => void;
+  onRenameNotebook: (title: string) => void;
   onUpdateNotebook: (updated: Notebook) => void;
   onOpenBackupModal: () => void;
 }
@@ -46,6 +47,7 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
   notebook,
   onBackToShelf,
   onSwitchMode,
+  onRenameNotebook,
   onUpdateNotebook,
   onOpenBackupModal,
 }) => {
@@ -53,6 +55,8 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
   const [tool, setTool] = useState<CanvasTool>('move');
   const [penColor, setPenColor] = useState<string>('#98391D');
   const [highlighterColor, setHighlighterColor] = useState<string>('#FDEEA8');
+  const [editingNbTitle, setEditingNbTitle] = useState(false);
+  const [nbTitleDraft, setNbTitleDraft] = useState(notebook.title);
 
   const [draftBoardPoints, setDraftBoardPoints] = useState<StrokePoint[]>([]);
   const [draftSketchPoints, setDraftSketchPoints] = useState<StrokePoint[]>([]);
@@ -83,12 +87,26 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
   const lastNotebookIdRef = useRef<string>(notebook.id);
 
   useEffect(() => {
+    setNbTitleDraft(notebook.title);
+  }, [notebook.title]);
+
+  useEffect(() => {
     if (lastNotebookIdRef.current !== notebook.id) {
       lastNotebookIdRef.current = notebook.id;
       setUndoStack([]);
       setRedoStack([]);
     }
   }, [notebook.id]);
+
+  const commitNbRename = () => {
+    const clean = nbTitleDraft.trim();
+    if (clean && clean !== notebook.title) {
+      onRenameNotebook(clean);
+    } else {
+      setNbTitleDraft(notebook.title);
+    }
+    setEditingNbTitle(false);
+  };
 
   const commitNotebook = useCallback(
     (next: Notebook, recordUndo = true) => {
@@ -920,10 +938,44 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
               <span className="material-symbols-outlined text-[20px]">arrow_back</span>
             </button>
 
-            <div className="flex flex-col">
-              <h1 className="font-headline text-title-lg text-light-on-surface">
-                {notebook.title}
-              </h1>
+            <div className="flex flex-col min-w-0">
+              {editingNbTitle ? (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    commitNbRename();
+                  }}
+                >
+                  <input
+                    type="text"
+                    autoFocus
+                    value={nbTitleDraft}
+                    onChange={(e) => setNbTitleDraft(e.target.value)}
+                    onBlur={commitNbRename}
+                    aria-label="Nouveau nom du carnet"
+                    className="h-8 px-2.5 rounded bg-light-surface-container-lowest border border-light-primary font-headline text-title-md text-light-on-surface focus:outline-none w-44 sm:w-56"
+                  />
+                </form>
+              ) : (
+                <div className="flex items-center gap-1 min-w-0">
+                  <h1
+                    onClick={() => setEditingNbTitle(true)}
+                    title="Cliquer pour renommer ce carnet"
+                    className="font-headline text-title-lg text-light-on-surface truncate cursor-pointer hover:text-light-primary transition-colors"
+                  >
+                    {notebook.title}
+                  </h1>
+                  <button
+                    type="button"
+                    onClick={() => setEditingNbTitle(true)}
+                    aria-label="Renommer le carnet"
+                    title="Renommer le carnet"
+                    className="inline-flex items-center justify-center w-6 h-6 rounded-full text-light-on-surface-variant hover:text-light-primary hover:bg-light-surface-container transition-colors shrink-0"
+                  >
+                    <span className="material-symbols-outlined text-[15px]">edit</span>
+                  </button>
+                </div>
+              )}
               <span className="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">
                 {notebook.boardTitle}
               </span>
@@ -932,7 +984,7 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
 
           {/* Mode Switcher */}
           <div
-            className="inline-flex items-center p-1 rounded-full bg-light-surface-container-high border border-light-outline-variant"
+            className="inline-flex items-center p-1 rounded-full bg-light-surface-container-high border border-light-outline-variant overflow-x-auto max-w-full"
             role="tablist"
             aria-label="Mode du carnet"
           >
@@ -941,15 +993,27 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
               role="tab"
               aria-selected="false"
               onClick={() => onSwitchMode('page')}
-              className="inline-flex items-center min-h-[36px] px-4 py-1.5 rounded-full text-light-on-surface-variant hover:text-light-on-surface font-label text-label-lg transition-colors whitespace-nowrap"
+              className="inline-flex items-center min-h-[36px] px-3.5 sm:px-4 py-1.5 rounded-full text-light-on-surface-variant hover:text-light-on-surface font-label text-label-lg transition-colors whitespace-nowrap"
             >
               Page
             </button>
             <button
               type="button"
               role="tab"
+              aria-selected="false"
+              onClick={() => onSwitchMode('document')}
+              className="inline-flex items-center gap-1 min-h-[36px] px-3.5 sm:px-4 py-1.5 rounded-full text-light-on-surface-variant hover:text-light-on-surface font-label text-label-lg transition-colors whitespace-nowrap"
+            >
+              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                article
+              </span>
+              <span>Courrier</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
               aria-selected="true"
-              className="min-h-[36px] px-4 py-1.5 rounded-full bg-light-surface-container-lowest text-light-on-surface shadow-sm font-label text-label-lg whitespace-nowrap"
+              className="min-h-[36px] px-3.5 sm:px-4 py-1.5 rounded-full bg-light-surface-container-lowest text-light-on-surface shadow-sm font-label text-label-lg whitespace-nowrap"
             >
               Tableau libre
             </button>

@@ -17,10 +17,17 @@ import {
 import { BookshelfView } from './components/BookshelfView';
 import { NewNotebookModal } from './components/NewNotebookModal';
 import { NoteEditorView } from './components/NoteEditorView';
+import { DocumentEditorView } from './components/DocumentEditorView';
 import { FreeCanvasView } from './components/FreeCanvasView';
 import { BackupExportModal } from './components/BackupExportModal';
 
-type ActiveScreen = 'shelf' | 'editor' | 'canvas';
+type ActiveScreen = 'shelf' | 'editor' | 'document' | 'canvas';
+
+function modeToScreen(mode: NotebookMode): ActiveScreen {
+  if (mode === 'canvas') return 'canvas';
+  if (mode === 'document') return 'document';
+  return 'editor';
+}
 
 export default function App() {
   const [state, setState] = useState<CarnetierState>(() => loadCarnetierState());
@@ -88,7 +95,7 @@ export default function App() {
           )
         : prev.notebooks,
     }));
-    setScreen(resolvedMode === 'canvas' ? 'canvas' : 'editor');
+    setScreen(modeToScreen(resolvedMode));
   };
 
   const handleAddCategory = (rawName: string) => {
@@ -292,7 +299,7 @@ export default function App() {
       )
     );
 
-    if (screen === 'editor' && remainingPages.length === 0) {
+    if ((screen === 'editor' || screen === 'document') && remainingPages.length === 0) {
       setScreen('shelf');
     }
   };
@@ -354,6 +361,18 @@ export default function App() {
     );
   };
 
+  const handleRenameNotebook = (notebookId: string, rawTitle: string) => {
+    const clean = rawTitle.trim();
+    if (!clean) return;
+    updateStateWithNotebooks((notebooks) =>
+      notebooks.map((nb) =>
+        nb.id === notebookId
+          ? { ...nb, title: clean, updatedAtLabel: "Modifié aujourd'hui" }
+          : nb
+      )
+    );
+  };
+
   const handleToggleAutoBackup = () => {
     setState((prev) => {
       const nextState: CarnetierState = {
@@ -403,6 +422,7 @@ export default function App() {
           onOpenNewModal={() => setShowNewModal(true)}
           onOpenBackupModal={() => setShowBackupModal(true)}
           onAddPage={(id) => handleAddPage(id, true)}
+          onRenameNotebook={handleRenameNotebook}
           onDeleteNotebook={handleDeleteNotebook}
           onDeletePage={handleDeletePage}
         />
@@ -413,14 +433,34 @@ export default function App() {
           notebook={activeNotebook}
           page={activePage}
           onBackToShelf={() => setScreen('shelf')}
-          onSwitchMode={(mode) =>
-            setScreen(mode === 'canvas' ? 'canvas' : 'editor')
-          }
+          onSwitchMode={(mode) => setScreen(modeToScreen(mode))}
           onSelectPage={(pageId) =>
             handleSelectPageInNotebook(activeNotebook.id, pageId)
           }
+          onRenameNotebook={(title) =>
+            handleRenameNotebook(activeNotebook.id, title)
+          }
           onAddPage={() => handleAddPage(activeNotebook.id, false)}
           onDeletePage={() => handleDeletePage(activeNotebook.id, activePage.id)}
+          onUpdatePage={(updatedPage) =>
+            handleUpdatePage(activeNotebook.id, updatedPage)
+          }
+          onOpenBackupModal={() => setShowBackupModal(true)}
+        />
+      )}
+
+      {screen === 'document' && activeNotebook && activePage && (
+        <DocumentEditorView
+          notebook={activeNotebook}
+          page={activePage}
+          onBackToShelf={() => setScreen('shelf')}
+          onSwitchMode={(mode) => setScreen(modeToScreen(mode))}
+          onSelectPage={(pageId) =>
+            handleSelectPageInNotebook(activeNotebook.id, pageId)
+          }
+          onRenameNotebook={(title) =>
+            handleRenameNotebook(activeNotebook.id, title)
+          }
           onUpdatePage={(updatedPage) =>
             handleUpdatePage(activeNotebook.id, updatedPage)
           }
@@ -432,8 +472,9 @@ export default function App() {
         <FreeCanvasView
           notebook={activeNotebook}
           onBackToShelf={() => setScreen('shelf')}
-          onSwitchMode={(mode) =>
-            setScreen(mode === 'canvas' ? 'canvas' : 'editor')
+          onSwitchMode={(mode) => setScreen(modeToScreen(mode))}
+          onRenameNotebook={(title) =>
+            handleRenameNotebook(activeNotebook.id, title)
           }
           onUpdateNotebook={handleUpdateNotebook}
           onOpenBackupModal={() => setShowBackupModal(true)}

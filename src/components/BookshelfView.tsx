@@ -25,6 +25,7 @@ interface BookshelfViewProps {
   onOpenNewModal: () => void;
   onOpenBackupModal: () => void;
   onAddPage: (notebookId: string) => void;
+  onRenameNotebook: (notebookId: string, title: string) => void;
   onDeleteNotebook: (notebookId: string) => void;
   onDeletePage: (notebookId: string, pageId: string) => void;
 }
@@ -46,10 +47,13 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
   onOpenNewModal,
   onOpenBackupModal,
   onAddPage,
+  onRenameNotebook,
   onDeleteNotebook,
   onDeletePage,
 }) => {
   const [confirmDeleteNotebookId, setConfirmDeleteNotebookId] = useState<string | null>(null);
+  const [editingNotebookId, setEditingNotebookId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState('');
   const [addingShelf, setAddingShelf] = useState(false);
   const [newShelfName, setNewShelfName] = useState('');
   const [miniShelfMode, setMiniShelfMode] = useState<boolean>(() => {
@@ -60,6 +64,19 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
     }
   });
   const normalizedQuery = searchQuery.trim().toLowerCase();
+
+  const startRenamingNotebook = (nb: Notebook) => {
+    setEditingNotebookId(nb.id);
+    setRenameDraft(nb.title);
+  };
+
+  const commitNotebookRename = (nb: Notebook) => {
+    const clean = renameDraft.trim();
+    if (clean && clean !== nb.title) {
+      onRenameNotebook(nb.id, clean);
+    }
+    setEditingNotebookId(null);
+  };
 
   const toggleMiniShelfMode = () => {
     setMiniShelfMode((prev) => {
@@ -719,7 +736,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                 {/* Left 5 Cols: Pages List */}
                 <div className="col-span-5 flex flex-col gap-3">
                   <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="flex items-center gap-2 min-w-0 flex-1">
                       <span
                         className={`w-2.5 h-6 rounded-full shrink-0 ${
                           BINDING_COLOR_STYLES[activeNotebook.bindingColor].bgClass
@@ -729,9 +746,46 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                             : ''
                         }`}
                       />
-                      <h2 className="font-headline text-headline-md text-light-on-surface truncate">
-                        {activeNotebook.title}
-                      </h2>
+                      {editingNotebookId === activeNotebook.id ? (
+                        <form
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            commitNotebookRename(activeNotebook);
+                          }}
+                          className="flex-1 min-w-0"
+                        >
+                          <input
+                            type="text"
+                            autoFocus
+                            value={renameDraft}
+                            onChange={(e) => setRenameDraft(e.target.value)}
+                            onBlur={() => commitNotebookRename(activeNotebook)}
+                            aria-label="Nouveau nom du carnet"
+                            className="w-full h-9 px-2.5 rounded-md bg-light-surface-container-lowest border border-light-primary font-headline text-title-lg text-light-on-surface focus:outline-none"
+                          />
+                        </form>
+                      ) : (
+                        <>
+                          <h2
+                            onClick={() => startRenamingNotebook(activeNotebook)}
+                            title="Cliquer pour renommer ce carnet"
+                            className="font-headline text-headline-md text-light-on-surface truncate cursor-pointer hover:text-light-primary transition-colors"
+                          >
+                            {activeNotebook.title}
+                          </h2>
+                          <button
+                            type="button"
+                            onClick={() => startRenamingNotebook(activeNotebook)}
+                            title="Renommer ce carnet"
+                            aria-label="Renommer ce carnet"
+                            className="inline-flex items-center justify-center w-7 h-7 rounded-full text-light-on-surface-variant hover:text-light-primary hover:bg-light-surface-container transition-colors shrink-0"
+                          >
+                            <span className="material-symbols-outlined text-[16px]">
+                              edit
+                            </span>
+                          </button>
+                        </>
+                      )}
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
                       <span className="font-mono text-mono-sm text-light-on-surface-variant tabular-nums mr-1">
@@ -870,6 +924,22 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                         <button
                           type="button"
                           onClick={() =>
+                            onOpenNotebook(activeNotebook.id, 'document', activePage.id)
+                          }
+                          title="Ouvrir cette fiche en traitement de texte (Courrier)"
+                          className="inline-flex items-center gap-1 min-h-[40px] px-3.5 py-2 rounded-full bg-light-surface-container-low text-light-on-surface border border-light-outline-variant hover:border-light-primary font-label text-label-lg transition-colors whitespace-nowrap"
+                        >
+                          <span
+                            className="material-symbols-outlined text-[16px] text-light-primary"
+                            aria-hidden="true"
+                          >
+                            article
+                          </span>
+                          <span>Courrier</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
                             onOpenNotebook(activeNotebook.id, 'canvas')
                           }
                           className="inline-flex items-center min-h-[40px] px-4 py-2 rounded-full bg-light-surface-container-high text-light-on-surface border border-light-outline-variant hover:bg-light-surface-variant font-label text-label-lg transition-colors whitespace-nowrap"
@@ -972,13 +1042,46 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                 className="flex lg:hidden flex-col gap-4"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <h2
-                      id="active-mobile-title"
-                      className="font-headline text-headline-md text-light-on-surface truncate"
-                    >
-                      {activeNotebook.title}
-                    </h2>
+                  <div className="min-w-0 flex-1">
+                    {editingNotebookId === activeNotebook.id ? (
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          commitNotebookRename(activeNotebook);
+                        }}
+                      >
+                        <input
+                          type="text"
+                          autoFocus
+                          value={renameDraft}
+                          onChange={(e) => setRenameDraft(e.target.value)}
+                          onBlur={() => commitNotebookRename(activeNotebook)}
+                          aria-label="Nouveau nom du carnet"
+                          className="w-full h-9 px-2.5 rounded-md bg-light-surface-container-lowest border border-light-primary font-headline text-title-md text-light-on-surface focus:outline-none"
+                        />
+                      </form>
+                    ) : (
+                      <div className="flex items-center gap-1 min-w-0">
+                        <h2
+                          id="active-mobile-title"
+                          onClick={() => startRenamingNotebook(activeNotebook)}
+                          className="font-headline text-headline-md text-light-on-surface truncate cursor-pointer"
+                        >
+                          {activeNotebook.title}
+                        </h2>
+                        <button
+                          type="button"
+                          onClick={() => startRenamingNotebook(activeNotebook)}
+                          title="Renommer le carnet"
+                          aria-label="Renommer le carnet"
+                          className="inline-flex items-center justify-center w-7 h-7 rounded-full text-light-on-surface-variant hover:text-light-primary shrink-0"
+                        >
+                          <span className="material-symbols-outlined text-[16px]">
+                            edit
+                          </span>
+                        </button>
+                      </div>
+                    )}
                     <p className="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">
                       {activeNotebook.pages.length}{' '}
                       {activeNotebook.pages.length > 1 ? 'pages' : 'page'} ·{' '}
