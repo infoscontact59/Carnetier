@@ -52,7 +52,26 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
   const [confirmDeleteNotebookId, setConfirmDeleteNotebookId] = useState<string | null>(null);
   const [addingShelf, setAddingShelf] = useState(false);
   const [newShelfName, setNewShelfName] = useState('');
+  const [miniShelfMode, setMiniShelfMode] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('carnetier_mini_shelf_v1') === 'true';
+    } catch {
+      return false;
+    }
+  });
   const normalizedQuery = searchQuery.trim().toLowerCase();
+
+  const toggleMiniShelfMode = () => {
+    setMiniShelfMode((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('carnetier_mini_shelf_v1', String(next));
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  };
 
   const filteredNotebooks = useMemo(() => {
     return notebooks.filter((nb) => {
@@ -133,6 +152,272 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
   const notebookPendingDelete = confirmDeleteNotebookId
     ? notebooks.find((n) => n.id === confirmDeleteNotebookId) || null
     : null;
+
+  const renderRealisticSpine = (
+    nb: Notebook,
+    idx: number,
+    total: number,
+    compact: boolean
+  ) => {
+    const style = BINDING_COLOR_STYLES[nb.bindingColor];
+    const isSelected = activeNotebook?.id === nb.id;
+    const isCanvasBook = nb.defaultMode === 'canvas';
+    const hasPaperPlate =
+      nb.bindingColor === 'sage' ||
+      nb.bindingColor === 'slate' ||
+      nb.bindingColor === 'ochre';
+    const shouldLean = !compact && total >= 3 && idx === total - 1 && !isSelected;
+
+    const sizeClass = compact
+      ? `${
+          nb.spineHeight === 'sm'
+            ? 'h-24 sm:h-28'
+            : nb.spineHeight === 'md'
+              ? 'h-26 sm:h-30'
+              : 'h-28 sm:h-32'
+        } ${
+          nb.spineWidth === 'sm'
+            ? 'w-10 sm:w-12'
+            : nb.spineWidth === 'md'
+              ? 'w-11 sm:w-14'
+              : 'w-12 sm:w-16'
+        }`
+      : getSpineDimensions(nb);
+
+    return (
+      <button
+        key={nb.id}
+        type="button"
+        aria-current={isSelected ? 'true' : undefined}
+        onClick={() => {
+          if (compact || isSelected) {
+            onOpenNotebook(nb.id, nb.defaultMode);
+          } else {
+            onSelectNotebook(nb.id);
+          }
+        }}
+        onDoubleClick={() => onOpenNotebook(nb.id, nb.defaultMode)}
+        title={
+          compact
+            ? `Ouvrir ${nb.title}`
+            : `${nb.title} — cliquer pour sélectionner, double-cliquer pour ouvrir`
+        }
+        className={`group relative flex flex-col items-center ${sizeClass} pt-1.5 sm:pt-2 rounded-t-[6px] rounded-b-[2px] ${
+          style.bgClass
+        } ${style.textClass} ${
+          style.hasBorder
+            ? 'border border-light-outline-variant'
+            : 'border-l border-white/20 border-r border-black/25'
+        } book-shadow transition-all duration-200 ease-out focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-light-primary ${
+          shouldLean ? 'origin-bottom-left rotate-[2.5deg] ml-1.5 hover:rotate-0' : ''
+        } ${
+          isSelected && !compact
+            ? '-translate-y-2 sm:-translate-y-2.5 ring-2 ring-light-primary ring-offset-1 sm:ring-offset-2 ring-offset-light-surface-container-low'
+            : 'hover:-translate-y-1.5'
+        }`}
+      >
+        {/* Top paper edges block peeking above cover lip */}
+        <span
+          aria-hidden="true"
+          className="book-pages-top w-[82%] h-1.5 sm:h-2 -mt-2.5 sm:-mt-3 mb-1 rounded-t-[2px] border-x border-t border-black/15 shrink-0"
+        />
+
+        {/* Cylindrical 3D bookbinding overlay & vertical hinge creases */}
+        <span
+          aria-hidden="true"
+          className="book-spine-3d pointer-events-none absolute inset-0 rounded-t-[6px] rounded-b-[2px]"
+        />
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-y-1 left-1 sm:left-1.5 w-px bg-black/15"
+        />
+
+        {/* Elastic sketchbook strap for free-canvas notebooks */}
+        {isCanvasBook && (
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 right-1.5 sm:right-2 w-[3px] bg-black/25 shadow-xs"
+          />
+        )}
+
+        {/* Sculpted V-notch silk bookmark ribbon */}
+        {nb.hasBookmark && (
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 14 26"
+            className="absolute -top-1 right-1.5 sm:right-2.5 w-3 sm:w-3.5 h-5 sm:h-6 drop-shadow-sm z-10"
+          >
+            <polygon
+              points="0,0 14,0 14,26 7,20 0,26"
+              fill={nb.bindingColor === 'ochre' ? '#98391D' : '#FDEEA8'}
+              stroke="rgba(36,25,22,0.22)"
+              strokeWidth="0.8"
+            />
+          </svg>
+        )}
+
+        {/* Top raised spine band (nerf de reliure) */}
+        <span
+          aria-hidden="true"
+          className="relative z-10 w-full h-[3px] sm:h-1 border-y border-black/20 bg-white/15 shrink-0"
+        />
+
+        {/* Spine Title (with classic framed bookplate on selected bindings) */}
+        <div className="relative z-10 flex-1 w-full flex items-center justify-center py-1.5 px-1 overflow-hidden">
+          {hasPaperPlate && !compact ? (
+            <span className="inline-flex items-center justify-center px-1 py-2 rounded-[3px] bg-light-surface/95 text-light-on-surface border border-shelf-oak-edge/60 shadow-inner max-h-[145px] sm:max-h-[172px]">
+              <span className="spine-text font-headline text-label-sm sm:text-label-lg whitespace-nowrap max-h-[126px] sm:max-h-[152px] truncate">
+                {nb.title}
+              </span>
+            </span>
+          ) : (
+            <span
+              className={`spine-text font-headline ${
+                compact ? 'text-[11px]' : 'text-label-sm sm:text-label-lg'
+              } whitespace-nowrap ${
+                compact ? 'max-h-[72px] sm:max-h-[84px]' : 'max-h-[138px] sm:max-h-[164px]'
+              } truncate ${style.textClass}`}
+            >
+              {nb.title}
+            </span>
+          )}
+        </div>
+
+        {/* Bottom page count / mode badge & lower raised band */}
+        <div className="relative z-10 w-full flex flex-col items-center gap-1 pb-1.5 sm:pb-2 shrink-0">
+          {!compact &&
+            (isCanvasBook ? (
+              <span
+                className={`material-symbols-outlined text-[14px] sm:text-[16px] ${style.textClass}`}
+              >
+                {nb.id === 'nb-renovation' ? 'dashboard' : 'draw'}
+              </span>
+            ) : (
+              <span
+                className={`font-mono text-mono-sm tabular-nums ${
+                  nb.bindingColor === 'cream'
+                    ? 'text-light-on-surface-variant'
+                    : style.textClass
+                }`}
+              >
+                {nb.pages.length}
+              </span>
+            ))}
+          <span
+            aria-hidden="true"
+            className="w-full h-[3px] sm:h-1 border-y border-black/20 bg-white/15"
+          />
+        </div>
+      </button>
+    );
+  };
+
+  if (miniShelfMode) {
+    return (
+      <div className="min-h-screen flex flex-col bg-light-surface text-light-on-surface">
+        {/* Compact Mini-Shelf Docked at Very Top */}
+        <section
+          aria-label="Mode mini-étagère"
+          className="sticky top-0 z-30 bg-light-surface border-b border-light-outline-variant shadow-sm"
+        >
+          <div className="max-w-6xl mx-auto px-3 sm:px-6 pt-2.5 pb-3 flex flex-col gap-2">
+            {/* Compact Top Utility Strip */}
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 overflow-x-auto">
+                <div className="w-7 h-7 rounded-md bg-light-primary text-light-on-primary flex items-center justify-center shrink-0">
+                  <span className="material-symbols-outlined material-symbols-filled text-[16px]">
+                    menu_book
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onSelectFilter('all')}
+                  className={`shrink-0 px-2.5 py-1 rounded-full font-label text-label-sm whitespace-nowrap transition-colors ${
+                    activeFilter === 'all'
+                      ? 'bg-light-inverse-surface text-light-inverse-on-surface'
+                      : 'bg-light-surface-container-low text-light-on-surface-variant border border-light-outline-variant'
+                  }`}
+                >
+                  Tout
+                </button>
+                {categories.map((cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => onSelectFilter(cat)}
+                    className={`shrink-0 px-2.5 py-1 rounded-full font-label text-label-sm whitespace-nowrap transition-colors ${
+                      activeFilter === cat
+                        ? 'bg-light-inverse-surface text-light-inverse-on-surface'
+                        : 'bg-light-surface-container-low text-light-on-surface-variant border border-light-outline-variant'
+                    }`}
+                  >
+                    {cat}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={onOpenNewModal}
+                  aria-label="Nouveau carnet"
+                  title="Nouveau carnet"
+                  className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-light-primary text-light-on-primary"
+                >
+                  <span className="material-symbols-outlined text-[18px]">add</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={toggleMiniShelfMode}
+                  className="inline-flex items-center gap-1 h-8 px-3 rounded-full bg-light-surface-container-high text-light-on-surface border border-light-outline-variant hover:border-light-primary font-label text-label-sm whitespace-nowrap"
+                >
+                  <span className="material-symbols-outlined text-[16px]">
+                    expand_more
+                  </span>
+                  <span>Vue complète</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Miniature Wooden Shelf Row */}
+            <div>
+              <div className="relative pt-3 px-2.5 sm:px-5 bg-light-surface-container-low rounded-t-lg border-x border-t border-light-outline-variant overflow-x-auto">
+                <div className="flex items-end gap-2 pb-0.5 min-w-max">
+                  {filteredNotebooks.map((nb, idx) =>
+                    renderRealisticSpine(nb, idx, filteredNotebooks.length, true)
+                  )}
+                  <button
+                    type="button"
+                    onClick={onOpenNewModal}
+                    aria-label="Poser un nouveau carnet"
+                    className="flex flex-col items-center justify-center w-9 h-24 sm:h-28 rounded-t-[6px] border-2 border-dashed border-light-outline-variant text-light-on-surface-variant hover:border-light-primary hover:text-light-primary transition-colors shrink-0"
+                  >
+                    <span className="material-symbols-outlined text-[18px]">add</span>
+                  </button>
+                </div>
+              </div>
+              <div className="relative -mt-1.5">
+                <div className="h-2.5 oak-plank-top rounded-t-sm" />
+                <div className="h-2 oak-plank-edge rounded-b-md shelf-shadow" />
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Quiet Breathing Area Explaining 1-Tap Return */}
+        <main className="flex-1 flex flex-col items-center justify-center px-6 py-10 text-center gap-3 text-light-on-surface-variant">
+          <span className="material-symbols-outlined text-[32px] text-light-outline">
+            vertical_align_top
+          </span>
+          <p className="font-body text-body-md max-w-sm">
+            <strong>Mode mini-étagère actif :</strong> touchez directement un carnet
+            ci-dessus pour l&apos;ouvrir, ou cliquez sur{' '}
+            <strong>« Vue complète »</strong> pour retrouver vos aperçus détaillés.
+          </p>
+        </main>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen flex flex-col bg-light-surface text-light-on-surface">
@@ -235,9 +520,9 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
           {/* Filter Row (Dynamic Shelves + Add Shelf) */}
           <nav
             aria-label="Filtrer les étagères"
-            className="flex items-center justify-between gap-4"
+            className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-4"
           >
-            <div className="flex items-center gap-2 sm:gap-2.5 overflow-x-auto pb-1 sm:pb-0 sm:flex-wrap">
+            <div className="flex items-center gap-2 sm:gap-2.5 overflow-x-auto pb-1 sm:pb-0 sm:flex-wrap min-w-0 max-w-full">
               <button
                 type="button"
                 aria-pressed={activeFilter === 'all'}
@@ -330,7 +615,18 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
               )}
             </div>
 
-            <div className="flex items-center gap-3 shrink-0">
+            <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+              <button
+                type="button"
+                onClick={toggleMiniShelfMode}
+                title="Tester l'étagère compacte en haut de l'écran"
+                className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-full bg-light-surface-container-low text-light-on-surface border border-light-outline-variant hover:border-light-primary hover:text-light-primary font-label text-label-sm transition-colors whitespace-nowrap shrink-0"
+              >
+                <span className="material-symbols-outlined text-[16px]">
+                  vertical_align_top
+                </span>
+                <span>Mini-étagère</span>
+              </button>
               <PWAInstallButton variant="inline" />
               <button
                 type="button"
@@ -353,80 +649,18 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
               </span>
             </div>
 
-            <div className="relative pt-5 sm:pt-6 px-3 sm:px-8 bg-light-surface-container-low rounded-t-lg sm:rounded-t-xl border-x border-t border-light-outline-variant overflow-x-auto">
+            <div className="relative pt-6 sm:pt-8 px-3 sm:px-8 bg-light-surface-container-low rounded-t-lg sm:rounded-t-xl border-x border-t border-light-outline-variant overflow-x-auto">
               <div className="flex items-end justify-start sm:justify-between gap-2.5 sm:gap-4 pb-0.5 min-w-max sm:min-w-0">
-                {filteredNotebooks.map((nb) => {
-                  const style = BINDING_COLOR_STYLES[nb.bindingColor];
-                  const isSelected = activeNotebook?.id === nb.id;
-                  const isCanvasBook = nb.defaultMode === 'canvas';
-                  return (
-                    <button
-                      key={nb.id}
-                      type="button"
-                      aria-current={isSelected ? 'true' : undefined}
-                      onClick={() => {
-                        if (isSelected) {
-                          onOpenNotebook(nb.id, nb.defaultMode);
-                        } else {
-                          onSelectNotebook(nb.id);
-                        }
-                      }}
-                      onDoubleClick={() => onOpenNotebook(nb.id, nb.defaultMode)}
-                      title={`${nb.title} — cliquer pour sélectionner, double-cliquer pour ouvrir`}
-                      className={`group relative flex flex-col items-center justify-between ${getSpineDimensions(
-                        nb
-                      )} py-2.5 sm:py-3 rounded-t-sm ${style.bgClass} ${style.textClass} ${
-                        style.hasBorder ? 'border border-light-outline-variant' : ''
-                      } book-shadow overflow-hidden transition-transform duration-200 ease-out focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-light-primary ${
-                        isSelected
-                          ? '-translate-y-1.5 sm:-translate-y-2 ring-2 ring-light-primary ring-offset-1 sm:ring-offset-2 ring-offset-light-surface-container-low'
-                          : 'hover:-translate-y-2'
-                      }`}
-                    >
-                      <div
-                        className={`w-full h-1 sm:h-1.5 shrink-0 ${
-                          nb.bindingColor === 'cream'
-                            ? 'bg-light-surface-container-highest'
-                            : nb.bindingColor === 'ochre'
-                              ? 'bg-black/15'
-                              : 'bg-black/20'
-                        }`}
-                      />
-                      {nb.hasBookmark && (
-                        <div className="absolute top-0 right-2 sm:right-3 w-3 sm:w-3.5 h-5 sm:h-6 bg-sticky-butter rounded-b-sm shadow-sm" />
-                      )}
-                      <span
-                        className={`spine-text font-headline text-label-sm sm:text-label-lg whitespace-nowrap px-1 max-h-[140px] sm:max-h-[168px] truncate ${style.textClass}`}
-                      >
-                        {nb.title}
-                      </span>
-                      {isCanvasBook ? (
-                        <span
-                          className={`material-symbols-outlined text-[14px] sm:text-[16px] shrink-0 ${style.textClass}`}
-                        >
-                          {nb.id === 'nb-renovation' ? 'dashboard' : 'draw'}
-                        </span>
-                      ) : (
-                        <span
-                          className={`font-mono text-mono-sm tabular-nums shrink-0 ${
-                            nb.bindingColor === 'cream'
-                              ? 'text-light-on-surface-variant'
-                              : style.textClass
-                          }`}
-                        >
-                          {nb.pages.length}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
+                {filteredNotebooks.map((nb, idx) =>
+                  renderRealisticSpine(nb, idx, filteredNotebooks.length, false)
+                )}
 
                 {/* Ghost Spine Slot: Poser un carnet */}
                 <button
                   type="button"
                   onClick={onOpenNewModal}
                   aria-label="Poser un nouveau carnet"
-                  className="flex flex-col items-center justify-center gap-2 w-12 sm:w-16 h-44 sm:h-52 rounded-t-sm border-2 border-dashed border-light-outline-variant text-light-on-surface-variant hover:border-light-primary hover:text-light-primary hover:bg-light-surface-container-lowest transition-colors shrink-0"
+                  className="flex flex-col items-center justify-center gap-2 w-12 sm:w-16 h-44 sm:h-52 rounded-t-[6px] border-2 border-dashed border-light-outline-variant text-light-on-surface-variant hover:border-light-primary hover:text-light-primary hover:bg-light-surface-container-lowest transition-colors shrink-0"
                 >
                   <span className="material-symbols-outlined text-[22px] sm:text-[24px]">
                     add
@@ -435,10 +669,10 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
               </div>
             </div>
 
-            {/* Oak Shelf Plank */}
+            {/* Solid Oak Shelf Plank */}
             <div className="relative -mt-2">
-              <div className="h-3 sm:h-3.5 bg-shelf-oak rounded-t-sm" />
-              <div className="h-2.5 sm:h-3 bg-shelf-oak-edge rounded-b-md shelf-shadow" />
+              <div className="h-3.5 sm:h-4 oak-plank-top rounded-t-sm border-t border-white/30" />
+              <div className="h-2.5 sm:h-3 oak-plank-edge rounded-b-md shelf-shadow" />
             </div>
           </section>
 

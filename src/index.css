@@ -93,7 +93,54 @@
 }
 
 .book-shadow {
-  box-shadow: 3px 4px 10px -2px rgba(36, 25, 22, 0.22), 1px 2px 4px rgba(36, 25, 22, 0.12);
+  box-shadow:
+    4px 5px 12px -2px rgba(36, 25, 22, 0.28),
+    1px 2px 4px rgba(36, 25, 22, 0.16);
+}
+
+.book-spine-3d {
+  background-image: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.24) 0%,
+    rgba(255, 255, 255, 0.08) 18%,
+    rgba(0, 0, 0, 0) 48%,
+    rgba(0, 0, 0, 0.12) 84%,
+    rgba(0, 0, 0, 0.24) 100%
+  );
+}
+
+.book-pages-top {
+  background-color: #faf3ea;
+  background-image: repeating-linear-gradient(
+    to bottom,
+    rgba(138, 114, 107, 0.22) 0px,
+    rgba(138, 114, 107, 0.22) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+  box-shadow: inset 0 -1px 2px rgba(36, 25, 22, 0.16);
+}
+
+.oak-plank-top {
+  background: linear-gradient(
+    180deg,
+    #e4c8aa 0%,
+    #d8ba9b 45%,
+    #cca886 100%
+  );
+  background-image:
+    repeating-linear-gradient(
+      90deg,
+      rgba(138, 92, 56, 0.04) 0px,
+      rgba(138, 92, 56, 0.04) 2px,
+      transparent 2px,
+      transparent 14px
+    ),
+    linear-gradient(180deg, #e5cab0 0%, #d8ba9b 50%, #c8a482 100%);
+}
+
+.oak-plank-edge {
+  background: linear-gradient(180deg, #b89471 0%, #9f7c5b 100%);
 }
 
 .spine-text {
