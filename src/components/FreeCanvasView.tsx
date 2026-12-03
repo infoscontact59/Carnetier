@@ -12,6 +12,7 @@ import {
   getNormalizedPointerCoords,
   isPointNearStroke,
 } from '../utils/ink';
+import { useMovablePanel } from '../hooks/useMovablePanel';
 
 interface FreeCanvasViewProps {
   notebook: Notebook;
@@ -57,6 +58,7 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
   const [highlighterColor, setHighlighterColor] = useState<string>('#FDEEA8');
   const [editingNbTitle, setEditingNbTitle] = useState(false);
   const [nbTitleDraft, setNbTitleDraft] = useState(notebook.title);
+  const dockPanel = useMovablePanel('carnetier_pos_canvas_dock_v1');
 
   const [draftBoardPoints, setDraftBoardPoints] = useState<StrokePoint[]>([]);
   const [draftSketchPoints, setDraftSketchPoints] = useState<StrokePoint[]>([]);
@@ -974,6 +976,15 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
                   >
                     <span className="material-symbols-outlined text-[15px]">edit</span>
                   </button>
+                  <button
+                    type="button"
+                    onClick={onBackToShelf}
+                    aria-label="Fermer le carnet"
+                    title="Fermer le carnet"
+                    className="inline-flex items-center justify-center w-6 h-6 rounded-full text-light-on-surface-variant hover:text-light-error hover:bg-light-surface-container transition-colors shrink-0"
+                  >
+                    <span className="material-symbols-outlined text-[16px]">close</span>
+                  </button>
                 </div>
               )}
               <span className="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">
@@ -1217,9 +1228,58 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
         </div>
       </main>
 
-      {/* Floating Freeform Canvas Dock */}
-      <div className="sticky bottom-6 z-30 flex justify-center px-3 sm:px-6 pointer-events-none">
-        <div className="pointer-events-auto inline-flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-2 rounded-full bg-light-surface-container-lowest border border-light-outline-variant shadow-lg overflow-x-auto max-w-full">
+      {/* Floating Freeform Canvas Dock (Movable) */}
+      <div
+        ref={dockPanel.panelRef}
+        style={
+          dockPanel.position
+            ? {
+                position: 'fixed',
+                left: `${dockPanel.position.x}px`,
+                top: `${dockPanel.position.y}px`,
+                maxWidth: 'calc(100vw - 16px)',
+                zIndex: 40,
+              }
+            : undefined
+        }
+        className={`${
+          dockPanel.position
+            ? 'pointer-events-auto'
+            : 'sticky bottom-6 z-30 flex justify-center px-3 sm:px-6 pointer-events-none'
+        }`}
+      >
+        <div
+          className={`pointer-events-auto inline-flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-2 rounded-full bg-light-surface-container-lowest border overflow-x-auto max-w-full ${
+            dockPanel.position
+              ? 'border-light-primary/60 shadow-2xl'
+              : 'border-light-outline-variant shadow-lg'
+          }`}
+        >
+          <button
+            type="button"
+            onPointerDown={dockPanel.handleGripPointerDown}
+            style={{ touchAction: 'none' }}
+            aria-label="Déplacer la barre d'outils"
+            title="Glisser pour déplacer cette barre d'outils"
+            className="touch-none inline-flex items-center justify-center w-8 h-10 rounded-full text-light-on-surface-variant hover:bg-light-surface-container cursor-grab active:cursor-grabbing shrink-0 select-none"
+          >
+            <span className="material-symbols-outlined text-[18px]">
+              drag_indicator
+            </span>
+          </button>
+
+          {dockPanel.position && (
+            <button
+              type="button"
+              onClick={dockPanel.resetPosition}
+              aria-label="Réancrer la barre en bas"
+              title="Réancrer en bas de l'écran"
+              className="inline-flex items-center justify-center w-8 h-10 rounded-full text-light-primary hover:bg-light-surface-container shrink-0"
+            >
+              <span className="material-symbols-outlined text-[17px]">anchor</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={handleAddSticky}
