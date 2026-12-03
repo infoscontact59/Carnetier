@@ -373,6 +373,19 @@ export default function App() {
     );
   };
 
+  const handleReorderNotebooks = (sourceId: string, targetId: string) => {
+    if (sourceId === targetId) return;
+    updateStateWithNotebooks((notebooks) => {
+      const fromIndex = notebooks.findIndex((nb) => nb.id === sourceId);
+      const toIndex = notebooks.findIndex((nb) => nb.id === targetId);
+      if (fromIndex === -1 || toIndex === -1) return notebooks;
+      const reordered = [...notebooks];
+      const [moved] = reordered.splice(fromIndex, 1);
+      reordered.splice(toIndex, 0, moved);
+      return reordered;
+    });
+  };
+
   const handleToggleAutoBackup = () => {
     setState((prev) => {
       const nextState: CarnetierState = {
@@ -423,6 +436,7 @@ export default function App() {
           onOpenBackupModal={() => setShowBackupModal(true)}
           onAddPage={(id) => handleAddPage(id, true)}
           onRenameNotebook={handleRenameNotebook}
+          onReorderNotebooks={handleReorderNotebooks}
           onDeleteNotebook={handleDeleteNotebook}
           onDeletePage={handleDeletePage}
         />

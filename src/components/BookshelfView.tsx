@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BINDING_COLOR_STYLES,
   DEFAULT_CATEGORIES,
@@ -26,6 +26,7 @@ interface BookshelfViewProps {
   onOpenBackupModal: () => void;
   onAddPage: (notebookId: string) => void;
   onRenameNotebook: (notebookId: string, title: string) => void;
+  onReorderNotebooks: (sourceId: string, targetId: string) => void;
   onDeleteNotebook: (notebookId: string) => void;
   onDeletePage: (notebookId: string, pageId: string) => void;
 }
@@ -48,6 +49,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
   onOpenBackupModal,
   onAddPage,
   onRenameNotebook,
+  onReorderNotebooks,
   onDeleteNotebook,
   onDeletePage,
 }) => {
@@ -64,6 +66,27 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
     }
   });
   const normalizedQuery = searchQuery.trim().toLowerCase();
+
+  // Drag-and-drop shelf reordering state
+  const [isTrackingDrag, setIsTrackingDrag] = useState(false);
+  const [draggingNbId, setDraggingNbId] = useState<string | null>(null);
+  const [dragTranslateX, setDragTranslateX] = useState<number>(0);
+  const [dropTargetNbId, setDropTargetNbId] = useState<string | null>(null);
+  const [draggedWidth, setDraggedWidth] = useState<number>(64);
+
+  const spineRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const suppressNextClickRef = useRef(false);
+  const onReorderRef = useRef(onReorderNotebooks);
+  onReorderRef.current = onReorderNotebooks;
+
+  const pointerDragRef = useRef<{
+    nbId: string;
+    startX: number;
+    startY: number;
+    isDragging: boolean;
+    currentTargetId: string;
+    rects: Array<{ id: string; centerX: number; width: number }>;
+  } | null>(null);
 
   const startRenamingNotebook = (nb: Notebook) => {
     setEditingNotebookId(nb.id);
@@ -170,10 +193,136 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
     ? notebooks.find((n) => n.id === confirmDeleteNotebookId) || null
     : null;
 
+  useEffect(() => {
+    if (!isTrackingDrag) return;
+
+    const handleWinPointerMove = (e: PointerEvent) => {
+      const st = pointerDragRef.current;
+      if (!st) return;
+
+      const dx = e.clientX - st.startX;
+      const dy = e.clientY - st.startY;
+
+      if (!st.isDragging) {
+        if (Math.abs(dy) > 14 && Math.abs(dy) > Math.abs(dx)) {
+          pointerDragRef.current = null;
+          setIsTrackingDrag(false);
+          return;
+        }
+
+        if (Math.abs(dx) > 6 && Math.abs(dx) >= Math.abs(dy) * 0.75) {
+          const snapshot = filteredNotebooks
+            .map((n) => {
+              const el = spineRefs.current[n.id];
+              if (!el) return null;
+              const r = el.getBoundingClientRect();
+              return { id: n.id, centerX: r.left + r.width / 2, width: r.width };
+            })
+            .filter(
+              (item): item is { id: string; centerX: number; width: number } =>
+                item !== null
+            );
+
+          if (snapshot.length < 2) {
+            pointerDragRef.current = null;
+            setIsTrackingDrag(false);
+            return;
+          }
+
+          st.rects = snapshot;
+          st.isDragging = true;
+          const ownRect = snapshot.find((r) => r.id === st.nbId);
+          setDraggedWidth(ownRect?.width || 64);
+          setDraggingNbId(st.nbId);
+          setDropTargetNbId(st.nbId);
+        } else {
+          return;
+        }
+      }
+
+      e.preventDefault();
+      setDragTranslateX(dx);
+
+      const ownRect = st.rects.find((r) => r.id === st.nbId);
+      if (!ownRect || st.rects.length === 0) return;
+
+      const movedCenterX = ownRect.centerX + dx;
+      let closest = st.rects[0];
+      let minDist = Math.abs(movedCenterX - closest.centerX);
+
+      for (let i = 1; i < st.rects.length; i++) {
+        const candidate = st.rects[i];
+        const dist = Math.abs(movedCenterX - candidate.centerX);
+        if (dist < minDist) {
+          minDist = dist;
+          closest = candidate;
+        }
+      }
+
+      if (closest.id !== st.currentTargetId) {
+        st.currentTargetId = closest.id;
+        setDropTargetNbId(closest.id);
+      }
+    };
+
+    const handleWinTouchMove = (e: TouchEvent) => {
+      if (pointerDragRef.current?.isDragging) {
+        e.preventDefault();
+      }
+    };
+
+    const finishDrag = () => {
+      const st = pointerDragRef.current;
+      pointerDragRef.current = null;
+      setIsTrackingDrag(false);
+      setDraggingNbId(null);
+      setDragTranslateX(0);
+      setDropTargetNbId(null);
+
+      if (st?.isDragging) {
+        suppressNextClickRef.current = true;
+        setTimeout(() => {
+          suppressNextClickRef.current = false;
+        }, 120);
+        if (st.currentTargetId && st.currentTargetId !== st.nbId) {
+          onReorderRef.current(st.nbId, st.currentTargetId);
+        }
+      }
+    };
+
+    window.addEventListener('pointermove', handleWinPointerMove, { passive: false });
+    window.addEventListener('touchmove', handleWinTouchMove, { passive: false });
+    window.addEventListener('pointerup', finishDrag);
+    window.addEventListener('pointercancel', finishDrag);
+
+    return () => {
+      window.removeEventListener('pointermove', handleWinPointerMove);
+      window.removeEventListener('touchmove', handleWinTouchMove);
+      window.removeEventListener('pointerup', finishDrag);
+      window.removeEventListener('pointercancel', finishDrag);
+    };
+  }, [isTrackingDrag, filteredNotebooks]);
+
+  const handleSpinePointerDown = (
+    e: React.PointerEvent<HTMLButtonElement>,
+    nb: Notebook
+  ) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    pointerDragRef.current = {
+      nbId: nb.id,
+      startX: e.clientX,
+      startY: e.clientY,
+      isDragging: false,
+      currentTargetId: nb.id,
+      rects: [],
+    };
+    setIsTrackingDrag(true);
+  };
+
   const renderRealisticSpine = (
     nb: Notebook,
     idx: number,
-    total: number,
+    _total: number,
     compact: boolean
   ) => {
     const style = BINDING_COLOR_STYLES[nb.bindingColor];
@@ -183,7 +332,38 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
       nb.bindingColor === 'sage' ||
       nb.bindingColor === 'slate' ||
       nb.bindingColor === 'ochre';
-    const shouldLean = !compact && total >= 3 && idx === total - 1 && !isSelected;
+
+    const isDraggingThis = draggingNbId === nb.id;
+    const dragIdx = draggingNbId
+      ? filteredNotebooks.findIndex((n) => n.id === draggingNbId)
+      : -1;
+    const hoverIdx = dropTargetNbId
+      ? filteredNotebooks.findIndex((n) => n.id === dropTargetNbId)
+      : -1;
+
+    let siblingShiftX = 0;
+    if (dragIdx !== -1 && hoverIdx !== -1 && !isDraggingThis) {
+      const gapStep = draggedWidth + 3;
+      if (dragIdx < hoverIdx && idx > dragIdx && idx <= hoverIdx) {
+        siblingShiftX = -gapStep;
+      } else if (dragIdx > hoverIdx && idx >= hoverIdx && idx < dragIdx) {
+        siblingShiftX = gapStep;
+      }
+    }
+
+    const dragTransformStyle: React.CSSProperties = {
+      touchAction: 'pan-y',
+      ...(isDraggingThis
+        ? {
+            transform: `translate3d(${dragTranslateX}px, -8px, 0) scale(1.04)`,
+            zIndex: 30,
+          }
+        : siblingShiftX !== 0
+          ? {
+              transform: `translate3d(${siblingShiftX}px, 0, 0)`,
+            }
+          : {}),
+    };
 
     const sizeClass = compact
       ? `${
@@ -204,20 +384,29 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
     return (
       <button
         key={nb.id}
+        ref={(el) => {
+          spineRefs.current[nb.id] = el;
+        }}
         type="button"
         aria-current={isSelected ? 'true' : undefined}
+        style={dragTransformStyle}
+        onPointerDown={(e) => handleSpinePointerDown(e, nb)}
         onClick={() => {
+          if (suppressNextClickRef.current) return;
           if (compact || isSelected) {
             onOpenNotebook(nb.id, nb.defaultMode);
           } else {
             onSelectNotebook(nb.id);
           }
         }}
-        onDoubleClick={() => onOpenNotebook(nb.id, nb.defaultMode)}
+        onDoubleClick={() => {
+          if (suppressNextClickRef.current) return;
+          onOpenNotebook(nb.id, nb.defaultMode);
+        }}
         title={
           compact
-            ? `Ouvrir ${nb.title}`
-            : `${nb.title} — cliquer pour sélectionner, double-cliquer pour ouvrir`
+            ? `${nb.title} — toucher pour ouvrir, glisser pour classer`
+            : `${nb.title} — cliquer pour sélectionner, glisser pour classer`
         }
         className={`group relative flex flex-col items-center ${sizeClass} pt-1.5 sm:pt-2 rounded-t-[6px] rounded-b-[2px] ${
           style.bgClass
@@ -225,12 +414,16 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
           style.hasBorder
             ? 'border border-light-outline-variant'
             : 'border-l border-white/20 border-r border-black/25'
-        } book-shadow transition-all duration-200 ease-out focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-light-primary ${
-          shouldLean ? 'origin-bottom-left rotate-[2.5deg] ml-1.5 hover:rotate-0' : ''
+        } book-shadow select-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-light-primary ${
+          isDraggingThis
+            ? 'cursor-grabbing shadow-2xl ring-2 ring-light-primary transition-none'
+            : 'cursor-grab transition-transform duration-150 ease-out'
         } ${
-          isSelected && !compact
+          isSelected && !compact && !isDraggingThis
             ? '-translate-y-2 sm:-translate-y-2.5 ring-2 ring-light-primary ring-offset-1 sm:ring-offset-2 ring-offset-light-surface-container-low'
-            : 'hover:-translate-y-1.5'
+            : !isDraggingThis
+              ? 'hover:-translate-y-1.5'
+              : ''
         }`}
       >
         {/* Top paper edges block peeking above cover lip */}
@@ -396,10 +589,10 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
               </div>
             </div>
 
-            {/* Miniature Wooden Shelf Row */}
-            <div>
-              <div className="relative pt-3 px-2.5 sm:px-5 bg-light-surface-container-low rounded-t-lg border-x border-t border-light-outline-variant overflow-x-auto">
-                <div className="flex items-end gap-2 pb-0.5 min-w-max">
+            {/* Miniature Wooden Shelf Row (useful width, tightly packed) */}
+            <div className="w-fit max-w-full">
+              <div className="relative pt-3 px-2 sm:px-3 bg-light-surface-container-low rounded-t-lg border-x border-t border-light-outline-variant overflow-x-auto">
+                <div className="flex items-end gap-[2px] sm:gap-[3px] pb-0.5 min-w-max">
                   {filteredNotebooks.map((nb, idx) =>
                     renderRealisticSpine(nb, idx, filteredNotebooks.length, true)
                   )}
@@ -407,7 +600,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                     type="button"
                     onClick={onOpenNewModal}
                     aria-label="Poser un nouveau carnet"
-                    className="flex flex-col items-center justify-center w-9 h-24 sm:h-28 rounded-t-[6px] border-2 border-dashed border-light-outline-variant text-light-on-surface-variant hover:border-light-primary hover:text-light-primary transition-colors shrink-0"
+                    className="ml-1.5 flex flex-col items-center justify-center w-9 h-24 sm:h-28 rounded-t-[6px] border-2 border-dashed border-light-outline-variant text-light-on-surface-variant hover:border-light-primary hover:text-light-primary transition-colors shrink-0"
                   >
                     <span className="material-symbols-outlined text-[18px]">add</span>
                   </button>
@@ -632,66 +825,194 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
               )}
             </div>
 
-            <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-              <button
-                type="button"
-                onClick={toggleMiniShelfMode}
-                title="Tester l'étagère compacte en haut de l'écran"
-                className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-full bg-light-surface-container-low text-light-on-surface border border-light-outline-variant hover:border-light-primary hover:text-light-primary font-label text-label-sm transition-colors whitespace-nowrap shrink-0"
-              >
-                <span className="material-symbols-outlined text-[16px]">
-                  vertical_align_top
-                </span>
-                <span>Mini-étagère</span>
-              </button>
-              <PWAInstallButton variant="inline" />
-              <button
-                type="button"
-                onClick={onOpenBackupModal}
-                className="hidden md:inline-flex items-center gap-1.5 font-mono text-mono-sm text-light-on-surface-variant hover:text-light-primary hover:underline underline-offset-4 tabular-nums shrink-0 transition-colors"
-              >
-                <span>Sauvegarde locale active</span>
-              </button>
-            </div>
+            <span className="hidden sm:inline-flex items-center gap-1.5 font-mono text-mono-sm text-light-on-surface-variant tabular-nums shrink-0">
+              <span>
+                {filteredNotebooks.length}{' '}
+                {filteredNotebooks.length > 1 ? 'carnets' : 'carnet'}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>Glisser pour classer</span>
+            </span>
           </nav>
 
-          {/* Single Top Spine-View Shelf */}
-          <section aria-labelledby="shelf-pc-title" className="flex flex-col gap-2">
-            <div className="flex items-baseline justify-between px-1 sm:hidden">
-              <h2 id="shelf-pc-title" className="font-headline text-title-lg text-light-on-surface">
-                Mon étagère
-              </h2>
-              <span className="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">
-                {filteredNotebooks.length} {filteredNotebooks.length > 1 ? 'carnets' : 'carnet'}
-              </span>
-            </div>
+          {/* Compact Useful-Width Shelf + Side Principales Commandes Panel */}
+          <div className="flex flex-wrap items-end gap-4 sm:gap-6">
+            {/* Shelf sized to its actual notebooks (largeur utile) */}
+            <section
+              aria-labelledby="shelf-pc-title"
+              className="flex flex-col gap-2 w-fit max-w-full min-w-0"
+            >
+              <div className="flex items-baseline justify-between gap-3 px-1 sm:hidden">
+                <h2 id="shelf-pc-title" className="font-headline text-title-lg text-light-on-surface">
+                  Mon étagère
+                </h2>
+                <span className="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">
+                  {filteredNotebooks.length}{' '}
+                  {filteredNotebooks.length > 1 ? 'carnets' : 'carnet'}
+                </span>
+              </div>
 
-            <div className="relative pt-6 sm:pt-8 px-3 sm:px-8 bg-light-surface-container-low rounded-t-lg sm:rounded-t-xl border-x border-t border-light-outline-variant overflow-x-auto">
-              <div className="flex items-end justify-start sm:justify-between gap-2.5 sm:gap-4 pb-0.5 min-w-max sm:min-w-0">
-                {filteredNotebooks.map((nb, idx) =>
-                  renderRealisticSpine(nb, idx, filteredNotebooks.length, false)
+              <div className="relative pt-6 sm:pt-8 px-2.5 sm:px-3.5 bg-light-surface-container-low rounded-t-lg sm:rounded-t-xl border-x border-t border-light-outline-variant overflow-x-auto">
+                <div className="flex items-end justify-start gap-[2px] sm:gap-[3px] pb-0.5 min-w-max">
+                  {filteredNotebooks.map((nb, idx) =>
+                    renderRealisticSpine(nb, idx, filteredNotebooks.length, false)
+                  )}
+
+                  {/* Ghost Spine Slot: Poser un carnet */}
+                  <button
+                    type="button"
+                    onClick={onOpenNewModal}
+                    aria-label="Poser un nouveau carnet"
+                    title="Poser un nouveau carnet"
+                    className="ml-1.5 flex flex-col items-center justify-center gap-2 w-11 sm:w-14 h-44 sm:h-52 rounded-t-[6px] border-2 border-dashed border-light-outline-variant text-light-on-surface-variant hover:border-light-primary hover:text-light-primary hover:bg-light-surface-container-lowest transition-colors shrink-0"
+                  >
+                    <span className="material-symbols-outlined text-[22px] sm:text-[24px]">
+                      add
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Solid Oak Shelf Plank matched strictly to useful shelf width */}
+              <div className="relative -mt-2">
+                <div className="h-3.5 sm:h-4 oak-plank-top rounded-t-sm border-t border-white/30" />
+                <div className="h-2.5 sm:h-3 oak-plank-edge rounded-b-md shelf-shadow" />
+              </div>
+            </section>
+
+            {/* Side Panel: Principales commandes (uses space beside compact shelf) */}
+            <aside
+              aria-label="Principales commandes"
+              className="flex-1 min-w-[260px] rounded-xl bg-light-surface-container-low border border-light-outline-variant p-4 sm:p-5 flex flex-col justify-between gap-3.5 shadow-xs"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="font-headline text-title-md text-light-on-surface">
+                  Principales commandes
+                </h2>
+                {activeNotebook && (
+                  <span className="font-mono text-mono-sm text-light-on-surface-variant truncate max-w-[180px]">
+                    {activeNotebook.title}
+                  </span>
                 )}
+              </div>
 
-                {/* Ghost Spine Slot: Poser un carnet */}
+              {/* Primary Workspace Actions */}
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={onOpenNewModal}
-                  aria-label="Poser un nouveau carnet"
-                  className="flex flex-col items-center justify-center gap-2 w-12 sm:w-16 h-44 sm:h-52 rounded-t-[6px] border-2 border-dashed border-light-outline-variant text-light-on-surface-variant hover:border-light-primary hover:text-light-primary hover:bg-light-surface-container-lowest transition-colors shrink-0"
+                  className="inline-flex items-center gap-1.5 min-h-[40px] px-4 py-2 rounded-full bg-light-primary text-light-on-primary hover:bg-light-primary-container font-label text-label-lg transition-colors whitespace-nowrap shrink-0"
                 >
-                  <span className="material-symbols-outlined text-[22px] sm:text-[24px]">
+                  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
                     add
                   </span>
+                  <span>Nouveau carnet</span>
                 </button>
-              </div>
-            </div>
 
-            {/* Solid Oak Shelf Plank */}
-            <div className="relative -mt-2">
-              <div className="h-3.5 sm:h-4 oak-plank-top rounded-t-sm border-t border-white/30" />
-              <div className="h-2.5 sm:h-3 oak-plank-edge rounded-b-md shelf-shadow" />
-            </div>
-          </section>
+                {activeNotebook && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onOpenNotebook(
+                          activeNotebook.id,
+                          activePage ? 'page' : activeNotebook.defaultMode,
+                          activePage?.id
+                        )
+                      }
+                      className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-full bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant hover:border-light-primary font-label text-label-lg transition-colors whitespace-nowrap shrink-0"
+                    >
+                      <span
+                        className="material-symbols-outlined text-[18px] text-light-primary"
+                        aria-hidden="true"
+                      >
+                        edit_note
+                      </span>
+                      <span>Éditer</span>
+                    </button>
+
+                    {activePage && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onOpenNotebook(activeNotebook.id, 'document', activePage.id)
+                        }
+                        className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-full bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant hover:border-light-primary font-label text-label-lg transition-colors whitespace-nowrap shrink-0"
+                      >
+                        <span
+                          className="material-symbols-outlined text-[17px] text-light-primary"
+                          aria-hidden="true"
+                        >
+                          article
+                        </span>
+                        <span>Courrier</span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => onOpenNotebook(activeNotebook.id, 'canvas')}
+                      className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-full bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant hover:border-light-primary font-label text-label-lg transition-colors whitespace-nowrap shrink-0"
+                    >
+                      <span
+                        className="material-symbols-outlined text-[17px] text-light-tertiary"
+                        aria-hidden="true"
+                      >
+                        dashboard
+                      </span>
+                      <span>Tableau libre</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => onAddPage(activeNotebook.id)}
+                      title="Créer une nouvelle feuille vierge dans ce carnet"
+                      className="inline-flex items-center gap-1 min-h-[40px] px-3.5 py-2 rounded-full bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant hover:border-light-primary font-label text-label-sm transition-colors whitespace-nowrap shrink-0"
+                    >
+                      <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+                        note_add
+                      </span>
+                      <span>+ Page</span>
+                    </button>
+                  </>
+                )}
+              </div>
+
+              {/* Shelf & App Utilities */}
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-light-outline-variant/70">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={toggleMiniShelfMode}
+                    title="Réduire en étagère compacte en haut de l'écran"
+                    className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-full bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant hover:border-light-primary hover:text-light-primary font-label text-label-sm transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <span className="material-symbols-outlined text-[16px]">
+                      vertical_align_top
+                    </span>
+                    <span>Mini-étagère</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={onOpenBackupModal}
+                    className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-full bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant hover:border-light-primary hover:text-light-primary font-label text-label-sm transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <span className="material-symbols-outlined text-[16px] text-light-tertiary">
+                      save
+                    </span>
+                    <span>Sauvegarde</span>
+                  </button>
+
+                  <PWAInstallButton variant="inline" />
+                </div>
+
+                <span className="font-mono text-mono-sm text-light-on-surface-variant hidden xl:inline">
+                  Glissez un carnet pour le classer
+                </span>
+              </div>
+            </aside>
+          </div>
 
           {/* Empty State if search or filter matches nothing */}
           {!activeNotebook ? (
