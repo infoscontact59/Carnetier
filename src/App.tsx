@@ -111,17 +111,31 @@ export default function App() {
     });
   };
 
-  const handleDeleteCategory = (catName: string) => {
+  const handleDeleteCategory = (
+    catName: string,
+    mode: 'move' | 'delete-notebooks' = 'move',
+    targetCategory?: string
+  ) => {
     setState((prev) => {
-      if (prev.categories.length <= 1) return prev;
       const remainingCats = prev.categories.filter((c) => c !== catName);
-      const fallbackCat = remainingCats[0];
+      const fallbackCat =
+        targetCategory && remainingCats.includes(targetCategory)
+          ? targetCategory
+          : remainingCats[0] || '';
+      const nextNotebooks =
+        mode === 'delete-notebooks'
+          ? prev.notebooks.filter((nb) => nb.category !== catName)
+          : prev.notebooks.map((nb) =>
+              nb.category === catName ? { ...nb, category: fallbackCat } : nb
+            );
+      const stillHasSelected = nextNotebooks.some(
+        (nb) => nb.id === prev.selectedNotebookId
+      );
       return {
         ...prev,
         categories: remainingCats,
-        notebooks: prev.notebooks.map((nb) =>
-          nb.category === catName ? { ...nb, category: fallbackCat } : nb
-        ),
+        notebooks: nextNotebooks,
+        selectedNotebookId: stillHasSelected ? prev.selectedNotebookId : '',
         lastBackupTime: prev.autoBackup ? formatCurrentTime() : prev.lastBackupTime,
       };
     });

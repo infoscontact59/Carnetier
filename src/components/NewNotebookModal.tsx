@@ -44,9 +44,7 @@ export const NewNotebookModal: React.FC<NewNotebookModalProps> = ({
   const [title, setTitle] = useState('Carnet de voyage');
   const [bindingColor, setBindingColor] = useState<BindingColor>('sage');
   const [defaultPaper, setDefaultPaper] = useState<PaperType>('dotted');
-  const [category, setCategory] = useState<ShelfCategory>(
-    categories[0] || 'Voyages & Lectures'
-  );
+  const [category, setCategory] = useState<ShelfCategory>(categories[0] || '');
   const [startCompletelyBlank, setStartCompletelyBlank] = useState<boolean>(false);
   const [addingShelf, setAddingShelf] = useState(false);
   const [newShelfName, setNewShelfName] = useState('');

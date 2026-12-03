@@ -42,14 +42,13 @@ export function loadCarnetierState(): CarnetierState {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as CarnetierState;
-      if (parsed && Array.isArray(parsed.notebooks) && parsed.notebooks.length > 0) {
+      if (parsed && Array.isArray(parsed.notebooks)) {
         const notebookCats = Array.from(
           new Set(parsed.notebooks.map((n) => n.category).filter(Boolean))
         );
-        const categories =
-          Array.isArray(parsed.categories) && parsed.categories.length > 0
-            ? Array.from(new Set([...parsed.categories, ...notebookCats]))
-            : Array.from(new Set([...DEFAULT_CATEGORIES, ...notebookCats]));
+        const categories = Array.isArray(parsed.categories)
+          ? parsed.categories
+          : Array.from(new Set([...DEFAULT_CATEGORIES, ...notebookCats]));
         return {
           ...parsed,
           categories,

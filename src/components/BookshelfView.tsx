@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BINDING_COLOR_STYLES,
-  DEFAULT_CATEGORIES,
   Notebook,
   NotebookMode,
   ShelfCategory,
@@ -50,7 +49,11 @@ interface BookshelfViewProps {
   searchQuery: string;
   onSelectFilter: (filter: 'all' | ShelfCategory) => void;
   onAddCategory: (name: string) => void;
-  onDeleteCategory: (name: string) => void;
+  onDeleteCategory: (
+    name: string,
+    mode?: 'move' | 'delete-notebooks',
+    targetCategory?: string
+  ) => void;
   onSearchChange: (q: string) => void;
   onSelectNotebook: (id: string) => void;
   onSelectPageInNotebook: (notebookId: string, pageId: string) => void;
@@ -88,6 +91,8 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
   onDeletePage,
 }) => {
   const [confirmDeleteNotebookId, setConfirmDeleteNotebookId] = useState<string | null>(null);
+  const [confirmDeleteShelfName, setConfirmDeleteShelfName] = useState<string | null>(null);
+  const [targetMoveShelf, setTargetMoveShelf] = useState<string>('');
   const [editingNotebookId, setEditingNotebookId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
   const [addingShelf, setAddingShelf] = useState(false);
@@ -121,7 +126,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
       const raw = localStorage.getItem(SHELF_WIDTH_STORAGE_KEY);
       if (!raw) return null;
       const val = Number(raw);
-      return Number.isFinite(val) && val >= 200 ? val : null;
+      return Number.isFinite(val) && val >= 120 ? val : null;
     } catch {
       return null;
     }
@@ -219,6 +224,23 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
     }
   };
 
+  const adjustShelfWidth = (delta: number) => {
+    const rect = shelfSectionRef.current?.getBoundingClientRect();
+    const parentRect = shelfSectionRef.current?.parentElement?.getBoundingClientRect();
+    const currentWidth = Math.round(customShelfWidth ?? rect?.width ?? 280);
+    const maxWidth = Math.max(
+      240,
+      Math.round((parentRect?.width ?? window.innerWidth - 32) - 4)
+    );
+    const next = Math.round(Math.min(maxWidth, Math.max(120, currentWidth + delta)));
+    setCustomShelfWidth(next);
+    try {
+      localStorage.setItem(SHELF_WIDTH_STORAGE_KEY, String(next));
+    } catch {
+      // Ignore storage error
+    }
+  };
+
   const activeWallPreset =
     WALL_PRESETS.find((p) => p.id === wallStyle.presetId) || WALL_PRESETS[0];
   const isDarkWall =
@@ -258,7 +280,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
       if (!st) return;
       e.preventDefault();
       const next = Math.round(
-        Math.min(st.maxWidth, Math.max(220, st.origWidth + (e.clientX - st.startX)))
+        Math.min(st.maxWidth, Math.max(120, st.origWidth + (e.clientX - st.startX)))
       );
       st.currentWidth = next;
       setCustomShelfWidth(next);
@@ -335,6 +357,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
   }, [notebooks, activeFilter, normalizedQuery]);
 
   const activeNotebook = useMemo(() => {
+    if (!selectedNotebookId) return null;
     return (
       filteredNotebooks.find((n) => n.id === selectedNotebookId) ||
       filteredNotebooks[0] ||
@@ -392,6 +415,19 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
   const notebookPendingDelete = confirmDeleteNotebookId
     ? notebooks.find((n) => n.id === confirmDeleteNotebookId) || null
     : null;
+
+  const openDeleteShelfConfirm = (catName: string) => {
+    const firstAlternative = categories.find((c) => c !== catName) || '';
+    setTargetMoveShelf(firstAlternative);
+    setConfirmDeleteShelfName(catName);
+  };
+
+  const notebooksInPendingShelf = confirmDeleteShelfName
+    ? notebooks.filter((n) => n.category === confirmDeleteShelfName)
+    : [];
+  const otherShelvesForMove = confirmDeleteShelfName
+    ? categories.filter((c) => c !== confirmDeleteShelfName)
+    : [];
 
   useEffect(() => {
     if (!isTrackingDrag) return;
@@ -960,7 +996,6 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
 
               {categories.map((cat) => {
                 const isSelected = activeFilter === cat;
-                const isCustom = !DEFAULT_CATEGORIES.includes(cat);
                 return (
                   <div
                     key={cat}
@@ -974,25 +1009,24 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                       type="button"
                       aria-pressed={isSelected}
                       onClick={() => onSelectFilter(cat)}
-                      className={`px-3.5 sm:px-4 py-1.5 sm:py-2 font-label text-label-sm sm:text-label-lg ${
-                        isCustom && categories.length > 1 ? 'pr-1.5' : ''
-                      }`}
+                      className="pl-3.5 sm:pl-4 pr-1.5 py-1.5 sm:py-2 font-label text-label-sm sm:text-label-lg"
                     >
                       {cat}
                     </button>
-                    {isCustom && categories.length > 1 && (
-                      <button
-                        type="button"
-                        onClick={() => onDeleteCategory(cat)}
-                        aria-label={`Supprimer l'étagère ${cat}`}
-                        title="Supprimer cette étagère"
-                        className="mr-1.5 w-6 h-6 rounded-full inline-flex items-center justify-center hover:bg-black/15"
-                      >
-                        <span className="material-symbols-outlined text-[14px]">
-                          close
-                        </span>
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openDeleteShelfConfirm(cat);
+                      }}
+                      aria-label={`Supprimer l'étagère ${cat}`}
+                      title={`Supprimer l'étagère ${cat}`}
+                      className="mr-1.5 w-6 h-6 rounded-full inline-flex items-center justify-center hover:bg-black/15"
+                    >
+                      <span className="material-symbols-outlined text-[14px]">
+                        close
+                      </span>
+                    </button>
                   </div>
                 );
               })}
@@ -1044,6 +1078,52 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
 
           {/* Compact Useful-Width / Resizable Shelf + Side Principales Commandes Panel */}
           <div className="flex flex-wrap items-end gap-4 sm:gap-6">
+            {/* Mobile Portrait Shelf Header & Resize Handles */}
+            <div className="w-full flex items-center justify-between gap-2 px-0.5 sm:hidden">
+              <div className="flex items-baseline gap-2 min-w-0">
+                <h2 id="shelf-pc-title" className="font-headline text-title-lg text-light-on-surface truncate">
+                  Mon étagère
+                </h2>
+                <span className="font-mono text-mono-sm text-light-on-surface-variant tabular-nums shrink-0">
+                  {filteredNotebooks.length}{' '}
+                  {filteredNotebooks.length > 1 ? 'carnets' : 'carnet'}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => adjustShelfWidth(-48)}
+                  aria-label="Rétrécir l'étagère"
+                  title="Rétrécir l'étagère"
+                  className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-light-surface-container-low border border-light-outline-variant text-light-on-surface active:scale-95 hover:border-light-primary"
+                >
+                  <span className="material-symbols-outlined text-[17px]">remove</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => adjustShelfWidth(48)}
+                  aria-label="Agrandir l'étagère"
+                  title="Agrandir l'étagère"
+                  className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-light-surface-container-low border border-light-outline-variant text-light-on-surface active:scale-95 hover:border-light-primary"
+                >
+                  <span className="material-symbols-outlined text-[17px]">add</span>
+                </button>
+                {customShelfWidth !== null && (
+                  <button
+                    type="button"
+                    onClick={resetShelfWidth}
+                    aria-label="Largeur automatique"
+                    title="Revenir à la largeur automatique"
+                    className="inline-flex items-center gap-0.5 h-8 px-2.5 rounded-full bg-light-surface-container-lowest border border-light-outline-variant text-light-primary font-label text-xs"
+                  >
+                    <span className="material-symbols-outlined text-[14px]">fit_screen</span>
+                    <span>Auto</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
             {/* Shelf sized to useful width or stretched manually by user */}
             <section
               ref={shelfSectionRef}
@@ -1057,16 +1137,6 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                 customShelfWidth !== null ? '' : 'w-fit max-w-full'
               }`}
             >
-              <div className="flex items-baseline justify-between gap-3 px-1 sm:hidden">
-                <h2 id="shelf-pc-title" className="font-headline text-title-lg text-light-on-surface">
-                  Mon étagère
-                </h2>
-                <span className="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">
-                  {filteredNotebooks.length}{' '}
-                  {filteredNotebooks.length > 1 ? 'carnets' : 'carnet'}
-                </span>
-              </div>
-
               <div className="relative">
                 <div
                   style={shelfWallCss}
@@ -1100,7 +1170,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                       type="button"
                       onClick={resetShelfWidth}
                       title="Revenir à la largeur automatique des carnets"
-                      className="absolute top-2 right-6 z-20 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-light-surface-container-lowest/90 border border-light-outline-variant text-light-on-surface font-label text-[11px] hover:border-light-primary shadow-xs"
+                      className="hidden sm:inline-flex absolute top-2 right-6 z-20 items-center gap-1 px-2 py-0.5 rounded-full bg-light-surface-container-lowest/90 border border-light-outline-variant text-light-on-surface font-label text-[11px] hover:border-light-primary shadow-xs"
                     >
                       <span className="material-symbols-outlined text-[13px]">fit_screen</span>
                       <span>Auto</span>
@@ -1108,16 +1178,16 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                   )}
                 </div>
 
-                {/* Right-edge Horizontal Resize Handle */}
+                {/* Right-edge Horizontal Resize Handle (visible on mobile & desktop) */}
                 <div
                   onPointerDown={handleShelfResizePointerDown}
                   style={{ touchAction: 'none' }}
                   title="Glisser horizontalement pour élargir ou réduire l'étagère"
                   aria-label="Agrandir ou réduire la largeur de l'étagère"
-                  className={`hidden sm:flex absolute top-2 bottom-2 -right-2.5 z-20 w-5 items-center justify-center rounded-full cursor-ew-resize select-none transition-colors ${
+                  className={`flex absolute top-2 bottom-2 -right-2.5 z-20 w-6 sm:w-5 items-center justify-center rounded-full cursor-ew-resize select-none transition-colors ${
                     isResizingShelf
                       ? 'bg-light-primary text-light-on-primary shadow-md'
-                      : 'bg-light-surface-container-lowest/90 border border-light-outline-variant text-light-on-surface-variant hover:border-light-primary hover:text-light-primary shadow-xs'
+                      : 'bg-light-surface-container-lowest/95 border border-light-outline-variant text-light-on-surface-variant hover:border-light-primary hover:text-light-primary shadow-xs'
                   }`}
                 >
                   <span className="material-symbols-outlined text-[15px]">
@@ -1188,9 +1258,22 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                     </button>
                   )}
                   {activeNotebook && (
-                    <span className="font-mono text-mono-sm text-light-on-surface-variant truncate max-w-[140px]">
-                      {activeNotebook.title}
-                    </span>
+                    <div className="inline-flex items-center gap-1 max-w-[165px]">
+                      <span className="font-mono text-mono-sm text-light-on-surface-variant truncate">
+                        {activeNotebook.title}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => onSelectNotebook('')}
+                        title="Fermer le carnet et le ranger sur l'étagère"
+                        aria-label="Fermer le carnet et le ranger sur l'étagère"
+                        className="w-6 h-6 rounded-full inline-flex items-center justify-center text-light-on-surface-variant hover:bg-light-surface-container hover:text-light-primary shrink-0"
+                      >
+                        <span className="material-symbols-outlined text-[15px]">
+                          close
+                        </span>
+                      </button>
+                    </div>
                   )}
                 </div>
               </div>
@@ -1431,39 +1514,57 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
             </aside>
           </div>
 
-          {/* Empty State if search or filter matches nothing */}
+          {/* Empty or Tucked-Away State */}
           {!activeNotebook ? (
-            <section className="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant p-10 flex flex-col items-center text-center gap-4">
-              <span className="material-symbols-outlined text-[36px] text-light-outline">
-                menu_book
-              </span>
-              <div className="flex flex-col gap-1">
-                <h2 className="font-headline text-headline-md text-light-on-surface">
-                  Aucun carnet sur cette étagère
-                </h2>
-                <p className="font-body text-body-md text-light-on-surface-variant">
-                  Posez un nouveau carnet ici ou revenez à toutes les étagères.
-                </p>
-              </div>
-              <div className="flex items-center gap-3">
-                {searchQuery && (
+            filteredNotebooks.length > 0 ? (
+              <section className="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant px-6 py-7 flex flex-col sm:flex-row items-center justify-between gap-4">
+                <div className="flex items-center gap-3 text-center sm:text-left">
+                  <span className="material-symbols-outlined text-[28px] text-light-primary shrink-0">
+                    shelves
+                  </span>
+                  <div className="flex flex-col gap-0.5">
+                    <h2 className="font-headline text-title-lg text-light-on-surface">
+                      Carnet rangé sur l&apos;étagère
+                    </h2>
+                    <p className="font-body text-body-md text-light-on-surface-variant">
+                      Touchez ou cliquez sur un carnet ci-dessus pour le sortir et afficher ses fiches.
+                    </p>
+                  </div>
+                </div>
+              </section>
+            ) : (
+              <section className="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant p-10 flex flex-col items-center text-center gap-4">
+                <span className="material-symbols-outlined text-[36px] text-light-outline">
+                  menu_book
+                </span>
+                <div className="flex flex-col gap-1">
+                  <h2 className="font-headline text-headline-md text-light-on-surface">
+                    Aucun carnet sur cette étagère
+                  </h2>
+                  <p className="font-body text-body-md text-light-on-surface-variant">
+                    Posez un nouveau carnet ici ou revenez à toutes les étagères.
+                  </p>
+                </div>
+                <div className="flex items-center gap-3">
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => onSearchChange('')}
+                      className="min-h-[44px] px-5 py-2.5 rounded-full bg-light-surface-container-high text-light-on-surface border border-light-outline-variant hover:bg-light-surface-variant font-label text-label-lg transition-colors"
+                    >
+                      Effacer la recherche
+                    </button>
+                  )}
                   <button
                     type="button"
-                    onClick={() => onSearchChange('')}
-                    className="min-h-[44px] px-5 py-2.5 rounded-full bg-light-surface-container-high text-light-on-surface border border-light-outline-variant hover:bg-light-surface-variant font-label text-label-lg transition-colors"
+                    onClick={onOpenNewModal}
+                    className="min-h-[44px] px-5 py-2.5 rounded-full bg-light-primary text-light-on-primary hover:bg-light-primary-container font-label text-label-lg transition-colors"
                   >
-                    Effacer la recherche
+                    Créer un carnet
                   </button>
-                )}
-                <button
-                  type="button"
-                  onClick={onOpenNewModal}
-                  className="min-h-[44px] px-5 py-2.5 rounded-full bg-light-primary text-light-on-primary hover:bg-light-primary-container font-label text-label-lg transition-colors"
-                >
-                  Créer un carnet
-                </button>
-              </div>
-            </section>
+                </div>
+              </section>
+            )
           ) : (
             <>
               {/* Desktop Split Master-Detail */}
@@ -1520,6 +1621,17 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                           >
                             <span className="material-symbols-outlined text-[16px]">
                               edit
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onSelectNotebook('')}
+                            title="Fermer le carnet et le ranger sur l'étagère"
+                            aria-label="Fermer le carnet et le ranger sur l'étagère"
+                            className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-light-surface-container-low border border-light-outline-variant text-light-on-surface-variant hover:border-light-primary hover:text-light-primary transition-colors shrink-0"
+                          >
+                            <span className="material-symbols-outlined text-[16px]">
+                              close
                             </span>
                           </button>
                         </>
@@ -1818,6 +1930,17 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                             edit
                           </span>
                         </button>
+                        <button
+                          type="button"
+                          onClick={() => onSelectNotebook('')}
+                          title="Fermer le carnet et le ranger sur l'étagère"
+                          aria-label="Fermer le carnet et le ranger sur l'étagère"
+                          className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-light-surface-container-low border border-light-outline-variant text-light-on-surface-variant hover:border-light-primary hover:text-light-primary shrink-0"
+                        >
+                          <span className="material-symbols-outlined text-[16px]">
+                            close
+                          </span>
+                        </button>
                       </div>
                     )}
                     <p className="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">
@@ -2000,6 +2123,135 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
               >
                 Supprimer
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Confirm Delete Shelf Modal */}
+      {confirmDeleteShelfName !== null && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center px-4 bg-light-surface-dim/80 backdrop-blur-xs"
+          onClick={() => setConfirmDeleteShelfName(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-shelf-title"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-xl bg-light-surface-container-lowest border border-light-outline-variant shadow-xl p-6 flex flex-col gap-4"
+          >
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-full bg-light-error-container text-light-on-error-container flex items-center justify-center shrink-0">
+                <span className="material-symbols-outlined text-[20px]">
+                  warning
+                </span>
+              </div>
+              <div className="flex flex-col gap-1.5 min-w-0">
+                <h3
+                  id="delete-shelf-title"
+                  className="font-headline text-headline-md text-light-on-surface"
+                >
+                  Supprimer l&apos;étagère « {confirmDeleteShelfName} » ?
+                </h3>
+                {notebooksInPendingShelf.length > 0 ? (
+                  <p className="font-body text-body-md text-light-on-surface-variant">
+                    Cette étagère contient actuellement{' '}
+                    <strong>
+                      {notebooksInPendingShelf.length}{' '}
+                      {notebooksInPendingShelf.length > 1 ? 'carnets' : 'carnet'}
+                    </strong>
+                    . Choisissez si vous souhaitez les déplacer avant de supprimer l&apos;étagère ou tout supprimer définitivement.
+                  </p>
+                ) : (
+                  <p className="font-body text-body-md text-light-on-surface-variant">
+                    Cette étagère est vide. Voulez-vous la retirer de votre bibliothèque ?
+                  </p>
+                )}
+              </div>
+            </div>
+
+            {notebooksInPendingShelf.length > 0 && otherShelvesForMove.length > 0 && (
+              <div className="flex flex-col gap-1.5 bg-light-surface-container-low p-3.5 rounded-lg border border-light-outline-variant">
+                <label
+                  htmlFor="move-shelf-select"
+                  className="font-label text-label-sm text-light-on-surface"
+                >
+                  Déplacer les carnets vers :
+                </label>
+                <select
+                  id="move-shelf-select"
+                  value={targetMoveShelf}
+                  onChange={(e) => setTargetMoveShelf(e.target.value)}
+                  className="h-10 px-3 rounded-md bg-light-surface-container-lowest border border-light-outline-variant font-body text-body-md text-light-on-surface focus:outline-none focus:border-light-primary"
+                >
+                  {otherShelvesForMove.map((s) => (
+                    <option key={s} value={s}>
+                      {s}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            <div className="flex flex-col gap-2 pt-2">
+              {notebooksInPendingShelf.length > 0 ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onDeleteCategory(
+                        confirmDeleteShelfName,
+                        'move',
+                        otherShelvesForMove.length > 0 ? targetMoveShelf : ''
+                      );
+                      setConfirmDeleteShelfName(null);
+                    }}
+                    className="min-h-[44px] w-full px-5 py-2.5 rounded-full bg-light-primary text-light-on-primary font-label text-label-lg hover:bg-light-primary-container transition-colors"
+                  >
+                    {otherShelvesForMove.length > 0
+                      ? `Déplacer vers « ${targetMoveShelf} » et supprimer l'étagère`
+                      : "Supprimer l'étagère et conserver les carnets"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onDeleteCategory(confirmDeleteShelfName, 'delete-notebooks');
+                      setConfirmDeleteShelfName(null);
+                    }}
+                    className="min-h-[44px] w-full px-5 py-2.5 rounded-full bg-light-error text-light-on-error font-label text-label-lg hover:opacity-90 transition-opacity"
+                  >
+                    Tout supprimer ({notebooksInPendingShelf.length}{' '}
+                    {notebooksInPendingShelf.length > 1 ? 'carnets' : 'carnet'})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDeleteShelfName(null)}
+                    className="min-h-[44px] w-full px-5 py-2.5 rounded-full bg-light-surface-container-high text-light-on-surface border border-light-outline-variant font-label text-label-lg"
+                  >
+                    Annuler
+                  </button>
+                </>
+              ) : (
+                <div className="flex items-center justify-end gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDeleteShelfName(null)}
+                    className="min-h-[44px] px-5 py-2 rounded-full bg-light-surface-container-high text-light-on-surface border border-light-outline-variant font-label text-label-lg"
+                  >
+                    Annuler
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onDeleteCategory(confirmDeleteShelfName, 'move');
+                      setConfirmDeleteShelfName(null);
+                    }}
+                    className="min-h-[44px] px-5 py-2 rounded-full bg-light-error text-light-on-error font-label text-label-lg hover:opacity-90"
+                  >
+                    Supprimer l&apos;étagère
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         </div>
