@@ -15,6 +15,20 @@ export type BindingColor =
   | 'teal'
   | 'cream';
 
+export type BindingMaterial = 'leather' | 'linen' | 'buckram' | 'kraft' | 'smooth';
+
+export const BINDING_MATERIAL_OPTIONS: Array<{
+  id: BindingMaterial;
+  label: string;
+  icon: string;
+}> = [
+  { id: 'leather', label: 'Cuir', icon: 'texture' },
+  { id: 'linen', label: 'Lin', icon: 'grid_4x4' },
+  { id: 'buckram', label: 'Toile', icon: 'view_compact' },
+  { id: 'kraft', label: 'Kraft', icon: 'description' },
+  { id: 'smooth', label: 'Uni', icon: 'palette' },
+];
+
 export type PaperType = 'dotted' | 'lined' | 'blank';
 
 export type NotebookMode = 'page' | 'document';
@@ -113,6 +127,8 @@ export interface Notebook {
   title: string;
   category: ShelfCategory;
   bindingColor: BindingColor;
+  bindingMaterial?: BindingMaterial;
+  coverPhotoDataUrl?: string;
   defaultPaper: PaperType;
   defaultMode: NotebookMode;
   hasBookmark?: boolean;

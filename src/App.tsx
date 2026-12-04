@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   BindingColor,
+  BindingMaterial,
   CarnetierState,
   Notebook,
   NotebookMode,
@@ -171,6 +172,8 @@ export default function App() {
   const handleCreateNotebook = (payload: {
     title: string;
     bindingColor: BindingColor;
+    bindingMaterial: BindingMaterial;
+    coverPhotoDataUrl?: string;
     defaultPaper: PaperType;
     category: ShelfCategory;
     startCompletelyBlank: boolean;
@@ -184,6 +187,8 @@ export default function App() {
       title: payload.title,
       category: payload.category,
       bindingColor: payload.bindingColor,
+      bindingMaterial: payload.bindingMaterial,
+      coverPhotoDataUrl: payload.coverPhotoDataUrl,
       defaultPaper: payload.defaultPaper,
       defaultMode: 'page',
       spineHeight: 'md',
@@ -393,6 +398,37 @@ export default function App() {
     );
   };
 
+  const handleUpdateNotebookAppearance = (
+    notebookId: string,
+    updates: {
+      bindingColor?: BindingColor;
+      bindingMaterial?: BindingMaterial;
+      coverPhotoDataUrl?: string | null;
+      hasBookmark?: boolean;
+    }
+  ) => {
+    updateStateWithNotebooks((notebooks) =>
+      notebooks.map((nb) => {
+        if (nb.id !== notebookId) return nb;
+        const nextCover =
+          updates.coverPhotoDataUrl === null
+            ? undefined
+            : updates.coverPhotoDataUrl !== undefined
+              ? updates.coverPhotoDataUrl
+              : nb.coverPhotoDataUrl;
+        return {
+          ...nb,
+          bindingColor: updates.bindingColor ?? nb.bindingColor,
+          bindingMaterial: updates.bindingMaterial ?? nb.bindingMaterial,
+          coverPhotoDataUrl: nextCover,
+          hasBookmark:
+            updates.hasBookmark !== undefined ? updates.hasBookmark : nb.hasBookmark,
+          updatedAtLabel: "Modifié aujourd'hui",
+        };
+      })
+    );
+  };
+
   const handleReorderNotebooks = (sourceId: string, targetId: string) => {
     if (sourceId === targetId) return;
     updateStateWithNotebooks((notebooks) => {
@@ -457,6 +493,7 @@ export default function App() {
           onOpenGuideModal={() => setShowGuideModal(true)}
           onAddPage={(id) => handleAddPage(id, true)}
           onRenameNotebook={handleRenameNotebook}
+          onUpdateNotebookAppearance={handleUpdateNotebookAppearance}
           onReorderNotebooks={handleReorderNotebooks}
           onDeleteNotebook={handleDeleteNotebook}
           onDeletePage={handleDeletePage}

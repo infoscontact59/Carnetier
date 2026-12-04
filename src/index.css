@@ -94,36 +94,50 @@
 
 /* Physical Bookshelf Shadows & Paper Textures */
 .shelf-shadow {
-  box-shadow: 0 12px 20px -6px rgba(36, 25, 22, 0.16), 0 4px 6px -2px rgba(36, 25, 22, 0.08);
+  box-shadow:
+    0 16px 26px -6px rgba(36, 25, 22, 0.28),
+    0 6px 10px -2px rgba(36, 25, 22, 0.14);
 }
 
 .book-shadow {
   box-shadow:
-    4px 5px 12px -2px rgba(36, 25, 22, 0.28),
-    1px 2px 4px rgba(36, 25, 22, 0.16);
+    4px 4px 10px -2px rgba(24, 15, 12, 0.36),
+    1px 1px 3px rgba(24, 15, 12, 0.22),
+    inset 0 -3px 5px rgba(18, 11, 8, 0.22);
 }
 
 .book-spine-3d {
-  background-image: linear-gradient(
-    90deg,
-    rgba(255, 255, 255, 0.24) 0%,
-    rgba(255, 255, 255, 0.08) 18%,
-    rgba(0, 0, 0, 0) 48%,
-    rgba(0, 0, 0, 0.12) 84%,
-    rgba(0, 0, 0, 0.24) 100%
-  );
+  background-image:
+    linear-gradient(
+      90deg,
+      rgba(255, 252, 246, 0.3) 0%,
+      rgba(255, 252, 246, 0.1) 14%,
+      rgba(0, 0, 0, 0) 42%,
+      rgba(0, 0, 0, 0.08) 74%,
+      rgba(0, 0, 0, 0.28) 95%,
+      rgba(0, 0, 0, 0.38) 100%
+    ),
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.12) 0%,
+      rgba(255, 255, 255, 0) 12%,
+      rgba(0, 0, 0, 0) 86%,
+      rgba(0, 0, 0, 0.22) 100%
+    );
 }
 
 .book-pages-top {
-  background-color: #faf3ea;
+  background-color: #fbf4ea;
   background-image: repeating-linear-gradient(
     to bottom,
-    rgba(138, 114, 107, 0.22) 0px,
-    rgba(138, 114, 107, 0.22) 1px,
-    transparent 1px,
-    transparent 3px
+    rgba(138, 114, 107, 0.28) 0px,
+    rgba(138, 114, 107, 0.28) 1px,
+    rgba(255, 250, 242, 0.85) 1px,
+    rgba(255, 250, 242, 0.85) 3px
   );
-  box-shadow: inset 0 -1px 2px rgba(36, 25, 22, 0.16);
+  box-shadow:
+    inset 0 -2px 3px rgba(36, 25, 22, 0.22),
+    0 -1px 2px rgba(36, 25, 22, 0.1);
 }
 
 .oak-plank-top {

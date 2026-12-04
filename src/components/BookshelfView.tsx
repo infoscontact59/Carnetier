@@ -1,6 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BINDING_COLOR_STYLES,
+  BINDING_MATERIAL_OPTIONS,
+  BindingColor,
+  BindingMaterial,
   Notebook,
   NotebookMode,
   ShelfCategory,
@@ -8,6 +11,12 @@ import {
 import { PWAInstallButton } from './PWAInstallButton';
 import { useMovablePanel } from '../hooks/useMovablePanel';
 import { compressImageFileToDataUrl } from '../utils/storage';
+import {
+  getEffectiveBindingMaterial,
+  getOakPlankEdgeStyle,
+  getOakPlankTopStyle,
+  getSpinePhotoStyle,
+} from '../utils/materials';
 
 interface ShelfWallStyle {
   mode: 'preset' | 'custom-color' | 'photo';
@@ -64,6 +73,15 @@ interface BookshelfViewProps {
   onOpenGuideModal: () => void;
   onAddPage: (notebookId: string) => void;
   onRenameNotebook: (notebookId: string, title: string) => void;
+  onUpdateNotebookAppearance: (
+    notebookId: string,
+    updates: {
+      bindingColor?: BindingColor;
+      bindingMaterial?: BindingMaterial;
+      coverPhotoDataUrl?: string | null;
+      hasBookmark?: boolean;
+    }
+  ) => void;
   onReorderNotebooks: (sourceId: string, targetId: string) => void;
   onDeleteNotebook: (notebookId: string) => void;
   onDeletePage: (notebookId: string, pageId: string) => void;
@@ -88,6 +106,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
   onOpenGuideModal,
   onAddPage,
   onRenameNotebook,
+  onUpdateNotebookAppearance,
   onReorderNotebooks,
   onDeleteNotebook,
   onDeletePage,
@@ -120,10 +139,13 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
   });
   const [showWallPopover, setShowWallPopover] = useState(false);
   const [showHeaderTools, setShowHeaderTools] = useState(false);
+  const [appearanceNotebookId, setAppearanceNotebookId] = useState<string | null>(null);
+  const [coverPhotoError, setCoverPhotoError] = useState<string | null>(null);
   const [wallError, setWallError] = useState<string | null>(null);
   const wallPopoverRef = useRef<HTMLDivElement | null>(null);
   const headerToolsRef = useRef<HTMLDivElement | null>(null);
   const wallFileInputRef = useRef<HTMLInputElement | null>(null);
+  const coverPhotoInputRef = useRef<HTMLInputElement | null>(null);
 
   const [customShelfWidth, setCustomShelfWidth] = useState<number | null>(() => {
     try {
@@ -216,6 +238,23 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
       });
     } catch {
       setWallError("Impossible de charger cette photo.");
+    }
+  };
+
+  const handleNotebookCoverPhotoChange = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !appearanceNotebookId) return;
+    setCoverPhotoError(null);
+    try {
+      const dataUrl = await compressImageFileToDataUrl(file, 480, 0.8);
+      onUpdateNotebookAppearance(appearanceNotebookId, {
+        coverPhotoDataUrl: dataUrl,
+      });
+    } catch {
+      setCoverPhotoError("Impossible de charger cette photo.");
     }
   };
 
@@ -585,10 +624,18 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
   ) => {
     const style = BINDING_COLOR_STYLES[nb.bindingColor];
     const isSelected = activeNotebook?.id === nb.id;
+    const hasCustomPhoto = Boolean(nb.coverPhotoDataUrl);
     const hasPaperPlate =
+      hasCustomPhoto ||
       nb.bindingColor === 'sage' ||
       nb.bindingColor === 'slate' ||
       nb.bindingColor === 'ochre';
+
+    const spinePhotoStyle = getSpinePhotoStyle(
+      nb.bindingColor,
+      nb.bindingMaterial,
+      nb.coverPhotoDataUrl
+    );
 
     const isDraggingThis = draggingNbId === nb.id;
     const dragIdx = draggingNbId
@@ -610,6 +657,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
 
     const dragTransformStyle: React.CSSProperties = {
       touchAction: 'pan-y',
+      ...spinePhotoStyle,
       ...(isDraggingThis
         ? {
             transform: `translate3d(${dragTranslateX}px, -8px, 0) scale(1.04)`,
@@ -668,7 +716,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
         className={`group relative flex flex-col items-center ${sizeClass} pt-1.5 sm:pt-2 rounded-t-[6px] rounded-b-[2px] ${
           style.bgClass
         } ${style.textClass} ${
-          style.hasBorder
+          style.hasBorder && !hasCustomPhoto
             ? 'border border-light-outline-variant'
             : 'border-l border-white/20 border-r border-black/25'
         } book-shadow select-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-light-primary ${
@@ -721,7 +769,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
           className="relative z-10 w-full h-[3px] sm:h-1 border-y border-black/20 bg-white/15 shrink-0"
         />
 
-        {/* Spine Title (with classic framed bookplate on selected bindings) */}
+        {/* Spine Title (with classic framed bookplate on selected bindings & photos) */}
         <div className="relative z-10 flex-1 w-full flex items-center justify-center py-1.5 px-1 overflow-hidden">
           {hasPaperPlate && !compact ? (
             <span className="inline-flex items-center justify-center px-1 py-2 rounded-[3px] bg-light-surface/95 text-light-on-surface border border-shelf-oak-edge/60 shadow-inner max-h-[145px] sm:max-h-[172px]">
@@ -735,7 +783,11 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                 compact ? 'text-[11px]' : 'text-label-sm sm:text-label-lg'
               } whitespace-nowrap ${
                 compact ? 'max-h-[72px] sm:max-h-[84px]' : 'max-h-[138px] sm:max-h-[164px]'
-              } truncate ${style.textClass}`}
+              } truncate ${
+                hasCustomPhoto
+                  ? 'px-1 py-1.5 rounded-[2px] bg-light-surface/90 text-light-on-surface'
+                  : style.textClass
+              } drop-shadow-[0_1px_1px_rgba(0,0,0,0.25)]`}
             >
               {nb.title}
             </span>
@@ -747,9 +799,11 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
           {!compact && (
             <span
               className={`font-mono text-mono-sm tabular-nums ${
-                nb.bindingColor === 'cream'
-                  ? 'text-light-on-surface-variant'
-                  : style.textClass
+                hasCustomPhoto
+                  ? 'px-1.5 rounded-sm bg-black/45 text-white'
+                  : nb.bindingColor === 'cream'
+                    ? 'text-light-on-surface-variant'
+                    : style.textClass
               }`}
             >
               {nb.pages.length}
@@ -857,8 +911,14 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                 </div>
               </div>
               <div className="relative -mt-1.5">
-                <div className="h-2.5 oak-plank-top rounded-t-sm" />
-                <div className="h-2 oak-plank-edge rounded-b-md shelf-shadow" />
+                <div
+                  style={getOakPlankTopStyle()}
+                  className="h-2.5 oak-plank-top rounded-t-sm border-t border-white/25"
+                />
+                <div
+                  style={getOakPlankEdgeStyle()}
+                  className="h-2 oak-plank-edge rounded-b-md shelf-shadow"
+                />
               </div>
             </div>
           </div>
@@ -882,6 +942,13 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
         type="file"
         accept="image/*"
         onChange={handleWallPhotoChange}
+        className="hidden"
+      />
+      <input
+        ref={coverPhotoInputRef}
+        type="file"
+        accept="image/*"
+        onChange={handleNotebookCoverPhotoChange}
         className="hidden"
       />
 
@@ -1386,8 +1453,14 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
 
               {/* Solid Oak Shelf Plank matched to shelf width */}
               <div className="relative -mt-2">
-                <div className="h-3 sm:h-3.5 oak-plank-top rounded-t-sm border-t border-white/30" />
-                <div className="h-2 sm:h-2.5 oak-plank-edge rounded-b-md shelf-shadow" />
+                <div
+                  style={getOakPlankTopStyle()}
+                  className="h-3 sm:h-3.5 oak-plank-top rounded-t-sm border-t border-white/30"
+                />
+                <div
+                  style={getOakPlankEdgeStyle()}
+                  className="h-2 sm:h-2.5 oak-plank-edge rounded-b-md shelf-shadow"
+                />
               </div>
             </section>
 
@@ -1532,6 +1605,21 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                     >
                       <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
                         note_add
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCoverPhotoError(null);
+                        setAppearanceNotebookId(activeNotebook.id);
+                      }}
+                      aria-label="Apparence, matière et photo du carnet"
+                      title="Apparence, matière et photo du carnet"
+                      className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant hover:border-light-primary hover:text-light-primary transition-colors shrink-0"
+                    >
+                      <span className="material-symbols-outlined text-[18px] text-light-primary" aria-hidden="true">
+                        palette
                       </span>
                     </button>
                   </>
@@ -1818,6 +1906,20 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                         className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-light-surface-container-low border border-light-outline-variant text-light-on-surface hover:border-light-primary hover:text-light-primary transition-colors"
                       >
                         <span className="material-symbols-outlined text-[18px]">add</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCoverPhotoError(null);
+                          setAppearanceNotebookId(activeNotebook.id);
+                        }}
+                        title="Apparence, matière et photo du carnet"
+                        aria-label="Apparence, matière et photo du carnet"
+                        className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-light-surface-container-low border border-light-outline-variant text-light-on-surface hover:border-light-primary hover:text-light-primary transition-colors"
+                      >
+                        <span className="material-symbols-outlined text-[17px]">
+                          palette
+                        </span>
                       </button>
                       <button
                         type="button"
@@ -2112,6 +2214,20 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                     >
                       <span className="material-symbols-outlined text-[17px]">
                         delete
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCoverPhotoError(null);
+                        setAppearanceNotebookId(activeNotebook.id);
+                      }}
+                      aria-label="Apparence, matière et photo du carnet"
+                      title="Apparence, matière et photo du carnet"
+                      className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-light-surface-container-high text-light-on-surface border border-light-outline-variant hover:border-light-primary"
+                    >
+                      <span className="material-symbols-outlined text-[17px] text-light-primary">
+                        palette
                       </span>
                     </button>
                     <button
@@ -2417,6 +2533,174 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
           </div>
         </div>
       )}
+      {/* Notebook Appearance / Material / Cover Photo Dialog */}
+      {(() => {
+        const appearanceNb = appearanceNotebookId
+          ? notebooks.find((n) => n.id === appearanceNotebookId) || null
+          : null;
+        if (!appearanceNb) return null;
+        const effectiveMat = getEffectiveBindingMaterial(
+          appearanceNb.bindingColor,
+          appearanceNb.bindingMaterial
+        );
+        return (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center px-4 bg-light-surface-dim/75 backdrop-blur-xs"
+            onClick={() => setAppearanceNotebookId(null)}
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="appearance-dialog-title"
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md rounded-xl bg-light-surface-container-lowest border border-light-outline-variant shadow-xl p-5 flex flex-col gap-4"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <h3
+                    id="appearance-dialog-title"
+                    className="font-headline text-title-lg text-light-on-surface truncate"
+                  >
+                    Reliure · {appearanceNb.title}
+                  </h3>
+                  <p className="font-body text-xs text-light-on-surface-variant">
+                    Choisissez une matière photo ou importez votre propre photo.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setAppearanceNotebookId(null)}
+                  aria-label="Fermer"
+                  className="w-8 h-8 rounded-full inline-flex items-center justify-center bg-light-surface-container-low border border-light-outline-variant text-light-on-surface-variant hover:text-light-primary shrink-0"
+                >
+                  <span className="material-symbols-outlined text-[17px]">close</span>
+                </button>
+              </div>
+
+              {/* Binding Color Swatches */}
+              <div className="flex flex-col gap-1.5">
+                <span className="font-label text-label-sm text-light-on-surface">
+                  Couleur
+                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  {(Object.keys(BINDING_COLOR_STYLES) as BindingColor[]).map((color) => {
+                    const meta = BINDING_COLOR_STYLES[color];
+                    const selected =
+                      !appearanceNb.coverPhotoDataUrl &&
+                      appearanceNb.bindingColor === color;
+                    return (
+                      <button
+                        key={color}
+                        type="button"
+                        title={meta.label}
+                        aria-label={meta.label}
+                        onClick={() =>
+                          onUpdateNotebookAppearance(appearanceNb.id, {
+                            bindingColor: color,
+                            coverPhotoDataUrl: null,
+                          })
+                        }
+                        className={`w-8 h-8 rounded-full ${meta.swatchClass} transition-transform ${
+                          selected
+                            ? 'ring-2 ring-light-primary ring-offset-2 scale-105'
+                            : 'border border-light-outline-variant hover:scale-105'
+                        }`}
+                      />
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Photographic Binding Material */}
+              <div className="flex flex-col gap-1.5">
+                <span className="font-label text-label-sm text-light-on-surface">
+                  Matière de la tranche
+                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {BINDING_MATERIAL_OPTIONS.map((mat) => {
+                    const selected =
+                      !appearanceNb.coverPhotoDataUrl && effectiveMat === mat.id;
+                    return (
+                      <button
+                        key={mat.id}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() =>
+                          onUpdateNotebookAppearance(appearanceNb.id, {
+                            bindingMaterial: mat.id,
+                            coverPhotoDataUrl: null,
+                          })
+                        }
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full font-label text-xs transition-colors ${
+                          selected
+                            ? 'bg-light-inverse-surface text-light-inverse-on-surface'
+                            : 'bg-light-surface-container-low text-light-on-surface border border-light-outline-variant hover:border-light-primary'
+                        }`}
+                      >
+                        <span className="material-symbols-outlined text-[15px]">
+                          {mat.icon}
+                        </span>
+                        <span>{mat.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Custom Photo & Bookmark Ribbon */}
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-light-outline-variant/70">
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => coverPhotoInputRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-light-surface-container text-light-on-surface hover:bg-light-surface-container-high font-label text-xs"
+                  >
+                    <span className="material-symbols-outlined text-[16px] text-light-primary">
+                      add_photo_alternate
+                    </span>
+                    <span>Photo personnelle...</span>
+                  </button>
+                  {appearanceNb.coverPhotoDataUrl && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onUpdateNotebookAppearance(appearanceNb.id, {
+                          coverPhotoDataUrl: null,
+                        })
+                      }
+                      className="px-2.5 py-1.5 rounded-full border border-light-outline-variant text-light-error hover:bg-light-surface-container font-label text-xs"
+                    >
+                      Retirer
+                    </button>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  aria-pressed={Boolean(appearanceNb.hasBookmark)}
+                  onClick={() =>
+                    onUpdateNotebookAppearance(appearanceNb.id, {
+                      hasBookmark: !appearanceNb.hasBookmark,
+                    })
+                  }
+                  className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-full font-label text-xs border transition-colors ${
+                    appearanceNb.hasBookmark
+                      ? 'bg-light-primary text-light-on-primary border-light-primary'
+                      : 'bg-light-surface-container-low text-light-on-surface-variant border-light-outline-variant'
+                  }`}
+                >
+                  <span className="material-symbols-outlined text-[15px]">bookmark</span>
+                  <span>Signet</span>
+                </button>
+              </div>
+
+              {coverPhotoError && (
+                <p className="font-body text-xs text-light-error">{coverPhotoError}</p>
+              )}
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };

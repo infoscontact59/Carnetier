@@ -28,26 +28,26 @@ const GUIDE_CHAPTERS: GuideChapter[] = [
     icon: 'menu_book',
     heading: "Prendre en main l'étagère",
     intro:
-      'Votre bibliothèque réunit tous vos carnets au même endroit. Rangez-les, classez-les et gardez l’écran épuré quand tout est fermé.',
+      'Votre bibliothèque réunit tous vos carnets sur une planche en chêne réaliste. Rangez-les, personnalisez leur reliure et gardez l’écran épuré quand tout est fermé.',
     steps: [
       {
         icon: 'touch_app',
         title: 'Ouvrir ou refermer un carnet',
         description:
-          'Touchez un carnet pour afficher ses fiches et ses actions, ou double-cliquez dessus pour entrer directement en écriture. Cliquez sur × près du titre pour le ranger sur l’étagère.',
+          'Touchez un carnet pour afficher ses fiches et ses actions, ou double-cliquez dessus pour entrer directement en écriture. Cliquez sur × pour le ranger sur l’étagère.',
         tip: 'Lorsque tous les carnets sont fermés, seule l’étagère reste visible.',
       },
       {
         icon: 'swap_horiz',
-        title: 'Réorganiser vos carnets',
+        title: 'Réorganiser et ajuster la largeur',
         description:
-          'Maintenez la tranche d’un carnet et faites-la glisser vers la gauche ou la droite pour changer sa place sur la planche en bois.',
+          'Maintenez la tranche d’un carnet et faites-la glisser vers la gauche ou la droite pour changer sa place. Tirez la discrète poignée sur le bord droit pour ajuster la largeur de l’étagère.',
       },
       {
-        icon: 'tune',
-        title: 'Fond du mur, largeur et mini-étagère',
+        icon: 'palette',
+        title: 'Matières photo, fond du mur et mini-étagère',
         description:
-          'Tirez la discrète poignée sur le bord droit de l’étagère pour ajuster sa largeur. Ouvrez le menu Réglages pour personnaliser le fond du mur (couleur, lambris ou photo) ou activer la mini-étagère.',
+          'Utilisez l’icône palette d’un carnet pour choisir sa couleur, sa matière (Cuir, Lin, Toile, Kraft) ou une photo personnelle. Le menu Réglages permet aussi de changer le fond du mur ou passer en mini-étagère.',
       },
       {
         icon: 'bookmarks',
@@ -59,35 +59,36 @@ const GUIDE_CHAPTERS: GuideChapter[] = [
   },
   {
     id: 'page',
-    label: 'Notes',
+    label: 'Carnet',
     icon: 'edit_note',
-    heading: 'Écrire et dessiner dans une fiche',
+    heading: 'Écrire, épingler et dessiner dans une page',
     intro:
-      'Chaque page combine traitement de texte rapide, dessin au stylet ou au doigt, listes à cocher et fiches croquis.',
+      'Le mode Carnet réunit vos notes rapides, Post-its colorés, listes à cocher et croquis au stylet dans une interface épurée à base d’icônes.',
     steps: [
       {
-        icon: 'format_bold',
-        title: 'Mise en forme du texte',
+        icon: 'sticky_note_2',
+        title: 'Post-its, listes et croquis mobiles',
         description:
-          'Écrivez librement sur la feuille puis utilisez le ruban pour mettre en gras, italique, souligner, surligner, changer la police, la taille ou la couleur d’encre.',
+          'Ajoutez un Post-it coloré, une liste à cocher ou une zone de croquis depuis la barre du bas, puis saisissez leur poignée pour les déplacer librement sur la feuille.',
+        tip: 'Survolez une icône avec la souris pour afficher son nom exact.',
       },
       {
         icon: 'draw',
         title: 'Stylet, surligneur et gomme',
         description:
-          'Sélectionnez Stylo, Surligneur ou Gomme dans la barre du bas pour annoter ou dessiner directement par-dessus toute la feuille.',
+          'Sélectionnez Stylo, Surligneur ou Gomme dans la barre du bas pour annoter ou dessiner directement par-dessus toute la page.',
       },
       {
-        icon: 'checklist',
-        title: 'Listes à cocher et croquis mobiles',
+        icon: 'height',
+        title: 'Papier, hauteur et import',
         description:
-          'Ajoutez une liste à cocher ou une zone de croquis, puis saisissez leur poignée pour les déplacer sur la feuille. Vous pouvez aussi agrandir la feuille en largeur ou vers le bas.',
+          'Alternez entre papier Pointillé, Ligné ou Vierge, agrandissez la feuille en largeur ou en hauteur (- / +) et importez un fichier (.txt, .docx, .doc, .html, .rtf) en un clic.',
       },
       {
-        icon: 'upload_file',
-        title: 'Style de papier et import',
+        icon: 'drag_indicator',
+        title: 'Barre d’outils déplaçable',
         description:
-          'Alternez entre papier Pointillé, Ligné ou Vierge, et importez un document existant (.txt, .docx, .doc, .html, .rtf) directement dans la page.',
+          'Attrapez la poignée à points de la barre du bas pour la poser où vous voulez sur la page, puis utilisez l’icône Ancre pour la remettre en place.',
       },
     ],
   },
@@ -97,53 +98,25 @@ const GUIDE_CHAPTERS: GuideChapter[] = [
     icon: 'article',
     heading: 'Mettre en page un courrier A4',
     intro:
-      'Le mode Courrier transforme vos notes en véritable document A4 prêt à être envoyé, téléchargé ou imprimé.',
+      'Besoin d’un vrai traitement de texte ? Basculez en un clic sur Courrier pour composer et mettre en forme un document A4 prêt à partager.',
     steps: [
       {
-        icon: 'mark_email_read',
-        title: 'Modèle courrier en un clic',
+        icon: 'format_bold',
+        title: 'Ruban complet de mise en forme',
         description:
-          'Cliquez sur « Modèle courrier » dans le ruban pour insérer automatiquement les mentions Expéditeur, Destinataire, la date du jour et la formule de politesse.',
+          'Choisissez les titres, la police, la taille, l’alignement, les listes à puces ou numérotées, le gras, l’italique, le souligné et les couleurs d’encre ou de surlignage.',
       },
       {
-        icon: 'sync',
-        title: 'Synchroniser avec vos notes',
+        icon: 'mark_email_read',
+        title: 'Modèle courrier & synchronisation',
         description:
-          'À tout moment, cliquez sur « Réimporter notes » pour actualiser votre courrier à partir du texte écrit dans la fiche.',
+          'Utilisez les icônes Modèle courrier pour insérer Expéditeur, Destinataire et date du jour, ou Réimporter notes pour actualiser le document à partir de votre fiche Carnet.',
       },
       {
         icon: 'picture_as_pdf',
         title: 'Exporter en .doc, PDF ou imprimer',
         description:
-          'Téléchargez directement un fichier Word (.doc), un PDF prêt à partager, lancez l’impression ou préparez un e-mail depuis la barre du haut.',
-      },
-    ],
-  },
-  {
-    id: 'canvas',
-    label: 'Tableau libre',
-    icon: 'dashboard',
-    heading: 'Organiser vos idées sur le Tableau libre',
-    intro:
-      'Un espace visuel pour épingler des post-its, poser des blocs de texte et tracer des schémas librement.',
-    steps: [
-      {
-        icon: 'sticky_note_2',
-        title: 'Post-its et blocs de texte',
-        description:
-          'Ajoutez des post-its (changez leur couleur avec la palette) et des blocs de note depuis la barre du bas.',
-      },
-      {
-        icon: 'open_with',
-        title: 'Déplacer librement les éléments',
-        description:
-          'Attrapez la barre « Déplacer » en haut d’un post-it, ou activez l’outil Déplacement libre dans la barre du bas pour réorganiser tout le tableau au doigt.',
-      },
-      {
-        icon: 'drag_indicator',
-        title: 'Barres d’outils déplaçables',
-        description:
-          'Dans tous les éditeurs, saisissez la poignée à points d’une barre ou d’un ruban pour le poser où vous voulez sur l’écran, puis utilisez l’ancre pour le remettre en place.',
+          'Téléchargez directement un fichier Word (.doc), un PDF A4 propre, lancez l’impression ou ouvrez un brouillon d’e-mail depuis les icônes de la barre du haut.',
       },
     ],
   },
@@ -159,7 +132,7 @@ const GUIDE_CHAPTERS: GuideChapter[] = [
         icon: 'volume_up',
         title: 'Écouter et dicter au micro',
         description:
-          'En mode Page ou Courrier, cliquez sur « Lire » pour écouter votre texte à voix haute en français, ou sur « Dicter » pour écrire en parlant.',
+          'En mode Carnet ou Courrier, touchez l’icône haut-parleur pour écouter votre texte à voix haute en français, ou l’icône micro pour écrire en parlant.',
         tip: 'Ces fonctions utilisent les outils vocaux intégrés à votre navigateur (Chrome, Edge, Safari...).',
       },
       {
@@ -172,7 +145,7 @@ const GUIDE_CHAPTERS: GuideChapter[] = [
         icon: 'folder_zip',
         title: 'Archive de secours (.carnet)',
         description:
-          'Dans Sauvegarde & export, téléchargez une copie complète au format .carnet pour la conserver en sécurité ou la restaurer sur un autre appareil.',
+          'Ouvrez Sauvegarde et export pour télécharger une copie complète au format .carnet ou Markdown, et la restaurer à tout moment.',
       },
     ],
   },
@@ -223,7 +196,7 @@ export const UserGuideModal: React.FC<UserGuideModalProps> = ({
                 Mode d&apos;emploi de Carnetier
               </h2>
               <p className="font-body text-body-md text-light-on-surface-variant text-pretty">
-                L&apos;essentiel en 5 étapes pour écrire, organiser et exporter vos carnets.
+                L&apos;essentiel en 4 étapes pour écrire, organiser et exporter vos carnets.
               </p>
             </div>
           </div>
