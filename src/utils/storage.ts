@@ -1,13 +1,101 @@
 import {
+  BoardCard,
   CarnetierState,
   DEFAULT_CATEGORIES,
   Notebook,
   NotePage,
+  NoteStickyItem,
+  PaperType,
   StrokePath,
 } from '../types';
 import { INITIAL_NOTEBOOKS } from '../data/initialNotebooks';
 
 const STORAGE_KEY = 'carnetier_local_library_v1';
+
+function normalizePaperType(raw?: string): PaperType {
+  if (raw === 'lined' || raw === 'blank' || raw === 'dotted') return raw;
+  return 'dotted';
+}
+
+function boardCardToStickyBody(card: BoardCard): string {
+  const parts: string[] = [];
+  if (card.body?.trim()) parts.push(card.body.trim());
+  if (card.bullets && card.bullets.length > 0) {
+    parts.push(card.bullets.map((b) => `• ${b}`).join('\n'));
+  }
+  if (card.checklist && card.checklist.length > 0) {
+    parts.push(
+      card.checklist
+        .map((c) => `${c.checked ? '☑' : '☐'} ${c.text}`)
+        .join('\n')
+    );
+  }
+  return parts.join('\n');
+}
+
+export function normalizeNotebook(nb: Notebook): Notebook {
+  const rawPaper = nb.defaultPaper as string;
+  const rawMode = nb.defaultMode as string;
+  const normalizedPaper = normalizePaperType(rawPaper);
+  const normalizedMode = rawMode === 'document' ? 'document' : 'page';
+
+  const pages = Array.isArray(nb.pages) ? nb.pages : [];
+  const legacyCards = Array.isArray(nb.boardCards) ? nb.boardCards : [];
+
+  const targetPageId = nb.activePageId || pages[0]?.id;
+  let migratedSketchStrokes: StrokePath[] = [];
+  let migratedStickies: NoteStickyItem[] = [];
+
+  if (legacyCards.length > 0) {
+    for (const card of legacyCards) {
+      if (card.kind === 'sketch' && card.sketchStrokes && card.sketchStrokes.length > 0) {
+        if (migratedSketchStrokes.length === 0) {
+          migratedSketchStrokes = card.sketchStrokes;
+        }
+      } else {
+        migratedStickies.push({
+          id: `st-${card.id}`,
+          title: card.title || 'Post-it',
+          body: boardCardToStickyBody(card),
+          color: card.color || 'butter',
+          x: typeof card.x === 'number' ? card.x : 0,
+          y: typeof card.y === 'number' ? card.y : 0,
+        });
+      }
+    }
+  }
+
+  const normalizedPages: NotePage[] = pages.map((page, index) => {
+    const isTarget = page.id === targetPageId || (!targetPageId && index === 0);
+    const shouldMigrateStickies = isTarget && page.stickies === undefined;
+    const stickies = shouldMigrateStickies
+      ? migratedStickies
+      : Array.isArray(page.stickies)
+        ? page.stickies
+        : [];
+    const shouldMigrateSketch =
+      isTarget &&
+      migratedSketchStrokes.length > 0 &&
+      (!page.sketchStrokes || page.sketchStrokes.length === 0);
+
+    return {
+      ...page,
+      paperType: normalizePaperType(page.paperType as string),
+      stickies,
+      sketchStrokes: shouldMigrateSketch
+        ? migratedSketchStrokes
+        : page.sketchStrokes || [],
+      showSketchBlock: shouldMigrateSketch ? true : page.showSketchBlock,
+    };
+  });
+
+  return {
+    ...nb,
+    defaultPaper: normalizedPaper,
+    defaultMode: normalizedMode,
+    pages: normalizedPages,
+  };
+}
 
 export function formatCurrentTime(): string {
   const now = new Date();
@@ -43,14 +131,16 @@ export function loadCarnetierState(): CarnetierState {
     if (raw) {
       const parsed = JSON.parse(raw) as CarnetierState;
       if (parsed && Array.isArray(parsed.notebooks)) {
+        const normalizedNotebooks = parsed.notebooks.map(normalizeNotebook);
         const notebookCats = Array.from(
-          new Set(parsed.notebooks.map((n) => n.category).filter(Boolean))
+          new Set(normalizedNotebooks.map((n) => n.category).filter(Boolean))
         );
         const categories = Array.isArray(parsed.categories)
           ? parsed.categories
           : Array.from(new Set([...DEFAULT_CATEGORIES, ...notebookCats]));
         return {
           ...parsed,
+          notebooks: normalizedNotebooks,
           categories,
         };
       }
@@ -59,7 +149,7 @@ export function loadCarnetierState(): CarnetierState {
     // Fallback to initial seed data if localStorage is unavailable or malformed
   }
   return {
-    notebooks: INITIAL_NOTEBOOKS,
+    notebooks: INITIAL_NOTEBOOKS.map(normalizeNotebook),
     categories: DEFAULT_CATEGORIES,
     selectedNotebookId: INITIAL_NOTEBOOKS[0].id,
     autoBackup: true,
@@ -106,38 +196,29 @@ export function exportMarkdownBundle(notebooks: Notebook[]): void {
         const checklist = page.checklist
           .map((item) => `- [${item.checked ? 'x' : ' '}] ${item.text}`)
           .join('\n');
+        const stickiesMd =
+          page.stickies && page.stickies.length > 0
+            ? page.stickies
+                .map(
+                  (st) =>
+                    `> **${st.title || 'Post-it'}**\n${st.body ? `> ${st.body.replace(/\n/g, '\n> ')}` : ''}`
+                )
+                .join('\n\n')
+            : '';
         return [
           `## Page ${page.pageNumber} : ${page.title}`,
           `_${page.timestampLabel}_ ${tags}`,
           '',
           page.body,
           checklist ? `\n### ${page.checklistTitle || 'Liste'}\n${checklist}` : '',
+          stickiesMd ? `\n### Post-its\n${stickiesMd}` : '',
         ]
           .filter(Boolean)
           .join('\n');
       })
       .join('\n\n---\n\n');
 
-    const boardMd = nb.boardCards
-      .map((card) => {
-        const lines: string[] = [`- **${card.title}**`];
-        if (card.body) lines.push(`  ${card.body}`);
-        if (card.bullets) lines.push(...card.bullets.map((b) => `  - ${b}`));
-        if (card.checklist) {
-          lines.push(
-            ...card.checklist.map((c) => `  - [${c.checked ? 'x' : ' '}] ${c.text}`)
-          );
-        }
-        return lines.join('\n');
-      })
-      .join('\n');
-
-    return [
-      `# ${nb.title} (${nb.category})`,
-      '',
-      pagesMd,
-      boardMd ? `\n### ${nb.boardTitle}\n${boardMd}` : '',
-    ].join('\n');
+    return [`# ${nb.title} (${nb.category})`, '', pagesMd].join('\n');
   });
 
   const blob = new Blob([sections.join('\n\n====================\n\n')], {
@@ -163,7 +244,7 @@ export function parseImportedCarnetArchive(content: string): Notebook[] | null {
         typeof (nb as Notebook).title === 'string' &&
         Array.isArray((nb as Notebook).pages)
     );
-    return valid ? (list as Notebook[]) : null;
+    return valid ? (list as Notebook[]).map(normalizeNotebook) : null;
   } catch {
     return null;
   }
@@ -197,7 +278,19 @@ export function buildNoteExportHtml(page: NotePage): string {
     checklistHtml = `<h3>${esc(page.checklistTitle || 'À noter')}</h3><ul>${items}</ul>`;
   }
 
-  return `${titlePart}${rawBody}${checklistHtml}`;
+  let stickiesHtml = '';
+  if (page.stickies && page.stickies.length > 0) {
+    stickiesHtml = page.stickies
+      .map((st) => {
+        const stTitle = st.title?.trim() ? `<strong>${esc(st.title.trim())}</strong><br>` : '';
+        const stBody = st.body?.trim() ? esc(st.body.trim()).replace(/\n/g, '<br>') : '';
+        return stTitle || stBody ? `<blockquote>${stTitle}${stBody}</blockquote>` : '';
+      })
+      .filter(Boolean)
+      .join('');
+  }
+
+  return `${titlePart}${rawBody}${checklistHtml}${stickiesHtml}`;
 }
 
 export function htmlToPlainText(html: string): string {

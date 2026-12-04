@@ -32,7 +32,6 @@ const PAPER_CHOICES: Array<{ id: PaperType; label: string; icon: string }> = [
   { id: 'dotted', label: 'Pointillé', icon: 'grid_on' },
   { id: 'lined', label: 'Ligné', icon: 'notes' },
   { id: 'blank', label: 'Vierge', icon: 'crop_portrait' },
-  { id: 'canvas', label: 'Tableau libre', icon: 'dashboard' },
 ];
 
 export const NewNotebookModal: React.FC<NewNotebookModalProps> = ({
@@ -199,7 +198,7 @@ export const NewNotebookModal: React.FC<NewNotebookModalProps> = ({
               Type de papier par défaut
             </span>
             <div
-              className="grid grid-cols-2 sm:grid-cols-4 gap-3"
+              className="grid grid-cols-3 gap-3"
               role="radiogroup"
               aria-label="Type de papier"
             >
@@ -240,7 +239,7 @@ export const NewNotebookModal: React.FC<NewNotebookModalProps> = ({
                 className="w-4 h-4 rounded border-light-outline-variant text-light-primary focus:ring-light-primary"
               />
               <span className="font-body text-body-md text-light-on-surface-variant">
-                Page de départ complètement vierge (sans tuiles « À noter », « Croquis » ou « Post-it »)
+                Page de départ complètement vierge (sans tuiles « À noter », « Croquis » ou Post-it)
               </span>
             </label>
           </div>

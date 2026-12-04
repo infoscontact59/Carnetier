@@ -366,14 +366,15 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
         (p) =>
           p.title.toLowerCase().includes(normalizedQuery) ||
           p.body.toLowerCase().includes(normalizedQuery) ||
-          p.tags.some((t) => t.toLowerCase().includes(normalizedQuery))
+          p.tags.some((t) => t.toLowerCase().includes(normalizedQuery)) ||
+          (p.stickies &&
+            p.stickies.some(
+              (st) =>
+                st.title.toLowerCase().includes(normalizedQuery) ||
+                st.body.toLowerCase().includes(normalizedQuery)
+            ))
       );
-      const inBoard = nb.boardCards.some(
-        (c) =>
-          c.title.toLowerCase().includes(normalizedQuery) ||
-          (c.body && c.body.toLowerCase().includes(normalizedQuery))
-      );
-      return inTitle || inPages || inBoard;
+      return inTitle || inPages;
     });
   }, [notebooks, activeFilter, normalizedQuery]);
 
@@ -584,7 +585,6 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
   ) => {
     const style = BINDING_COLOR_STYLES[nb.bindingColor];
     const isSelected = activeNotebook?.id === nb.id;
-    const isCanvasBook = nb.defaultMode === 'canvas';
     const hasPaperPlate =
       nb.bindingColor === 'sage' ||
       nb.bindingColor === 'slate' ||
@@ -699,14 +699,6 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
           className="pointer-events-none absolute inset-y-1 left-1 sm:left-1.5 w-px bg-black/15"
         />
 
-        {/* Elastic sketchbook strap for free-canvas notebooks */}
-        {isCanvasBook && (
-          <span
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-y-0 right-1.5 sm:right-2 w-[3px] bg-black/25 shadow-xs"
-          />
-        )}
-
         {/* Sculpted V-notch silk bookmark ribbon */}
         {nb.hasBookmark && (
           <svg
@@ -750,26 +742,19 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
           )}
         </div>
 
-        {/* Bottom page count / mode badge & lower raised band */}
+        {/* Bottom page count & lower raised band */}
         <div className="relative z-10 w-full flex flex-col items-center gap-1 pb-1.5 sm:pb-2 shrink-0">
-          {!compact &&
-            (isCanvasBook ? (
-              <span
-                className={`material-symbols-outlined text-[14px] sm:text-[16px] ${style.textClass}`}
-              >
-                {nb.id === 'nb-renovation' ? 'dashboard' : 'draw'}
-              </span>
-            ) : (
-              <span
-                className={`font-mono text-mono-sm tabular-nums ${
-                  nb.bindingColor === 'cream'
-                    ? 'text-light-on-surface-variant'
-                    : style.textClass
-                }`}
-              >
-                {nb.pages.length}
-              </span>
-            ))}
+          {!compact && (
+            <span
+              className={`font-mono text-mono-sm tabular-nums ${
+                nb.bindingColor === 'cream'
+                  ? 'text-light-on-surface-variant'
+                  : style.textClass
+              }`}
+            >
+              {nb.pages.length}
+            </span>
+          )}
           <span
             aria-hidden="true"
             className="w-full h-[3px] sm:h-1 border-y border-black/20 bg-white/15"
@@ -836,12 +821,13 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                 <button
                   type="button"
                   onClick={toggleMiniShelfMode}
-                  className="inline-flex items-center gap-1 h-8 px-3 rounded-full bg-light-surface-container-high text-light-on-surface border border-light-outline-variant hover:border-light-primary font-label text-label-sm whitespace-nowrap"
+                  aria-label="Revenir à la vue complète"
+                  title="Revenir à la vue complète"
+                  className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-light-surface-container-high text-light-on-surface border border-light-outline-variant hover:border-light-primary"
                 >
-                  <span className="material-symbols-outlined text-[16px]">
+                  <span className="material-symbols-outlined text-[17px]">
                     expand_more
                   </span>
-                  <span>Vue complète</span>
                 </button>
               </div>
             </div>
@@ -930,17 +916,18 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
               </div>
             </div>
 
-            {/* Mobile primary CTA + Compact Options */}
+            {/* Mobile primary CTA */}
             <div className="flex items-center gap-1.5 sm:hidden">
               <button
                 type="button"
                 onClick={onOpenNewModal}
-                className="inline-flex items-center justify-center gap-1 min-h-[34px] px-3 py-1 rounded-full bg-light-primary text-light-on-primary shadow-xs hover:bg-light-primary-container active:scale-[0.98] transition-all shrink-0"
+                aria-label="Nouveau carnet"
+                title="Nouveau carnet"
+                className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-primary text-light-on-primary shadow-xs hover:bg-light-primary-container active:scale-[0.98] transition-all shrink-0"
               >
-                <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+                <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
                   add
                 </span>
-                <span className="font-label text-label-sm whitespace-nowrap">Nouveau</span>
               </button>
             </div>
           </div>
@@ -1149,12 +1136,13 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
             <button
               type="button"
               onClick={onOpenNewModal}
-              className="hidden sm:inline-flex items-center justify-center gap-1.5 min-h-[36px] px-3.5 py-1.5 rounded-full bg-light-primary text-light-on-primary shadow-xs hover:bg-light-primary-container active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-light-primary transition-all shrink-0"
+              aria-label="Nouveau carnet"
+              title="Nouveau carnet"
+              className="hidden sm:inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-primary text-light-on-primary shadow-xs hover:bg-light-primary-container active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-light-primary transition-all shrink-0"
             >
-              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+              <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
                 add
               </span>
-              <span className="font-label text-label-sm whitespace-nowrap">Nouveau carnet</span>
             </button>
           </div>
         </div>
@@ -1479,17 +1467,18 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                 </div>
               </div>
 
-              {/* Primary Workspace Actions */}
+              {/* Primary Workspace Actions (Icon-only with tooltips) */}
               <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
                   onClick={onOpenNewModal}
-                  className="inline-flex items-center gap-1 min-h-[32px] px-3 py-1 rounded-full bg-light-primary text-light-on-primary hover:bg-light-primary-container font-label text-label-sm transition-colors whitespace-nowrap shrink-0"
+                  aria-label="Nouveau carnet"
+                  title="Nouveau carnet"
+                  className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-primary text-light-on-primary hover:bg-light-primary-container transition-colors shrink-0"
                 >
-                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                  <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
                     add
                   </span>
-                  <span>Nouveau carnet</span>
                 </button>
 
                 {activeNotebook && (
@@ -1499,19 +1488,20 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                       onClick={() =>
                         onOpenNotebook(
                           activeNotebook.id,
-                          activePage ? 'page' : activeNotebook.defaultMode,
+                          'page',
                           activePage?.id
                         )
                       }
-                      className="inline-flex items-center gap-1 min-h-[32px] px-2.5 py-1 rounded-full bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant hover:border-light-primary font-label text-label-sm transition-colors whitespace-nowrap shrink-0"
+                      aria-label="Ouvrir le Carnet"
+                      title="Ouvrir en mode Carnet"
+                      className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant hover:border-light-primary hover:text-light-primary transition-colors shrink-0"
                     >
                       <span
-                        className="material-symbols-outlined text-[16px] text-light-primary"
+                        className="material-symbols-outlined text-[19px] text-light-primary"
                         aria-hidden="true"
                       >
                         edit_note
                       </span>
-                      <span>Éditer</span>
                     </button>
 
                     {activePage && (
@@ -1520,48 +1510,35 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                         onClick={() =>
                           onOpenNotebook(activeNotebook.id, 'document', activePage.id)
                         }
-                        className="inline-flex items-center gap-1 min-h-[32px] px-2.5 py-1 rounded-full bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant hover:border-light-primary font-label text-label-sm transition-colors whitespace-nowrap shrink-0"
+                        aria-label="Ouvrir en mode Courrier"
+                        title="Ouvrir en mode Courrier (traitement de texte)"
+                        className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant hover:border-light-primary hover:text-light-primary transition-colors shrink-0"
                       >
                         <span
-                          className="material-symbols-outlined text-[16px] text-light-primary"
+                          className="material-symbols-outlined text-[18px] text-light-primary"
                           aria-hidden="true"
                         >
                           article
                         </span>
-                        <span>Courrier</span>
                       </button>
                     )}
 
                     <button
                       type="button"
-                      onClick={() => onOpenNotebook(activeNotebook.id, 'canvas')}
-                      className="inline-flex items-center gap-1 min-h-[32px] px-2.5 py-1 rounded-full bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant hover:border-light-primary font-label text-label-sm transition-colors whitespace-nowrap shrink-0"
-                    >
-                      <span
-                        className="material-symbols-outlined text-[16px] text-light-tertiary"
-                        aria-hidden="true"
-                      >
-                        dashboard
-                      </span>
-                      <span>Tableau libre</span>
-                    </button>
-
-                    <button
-                      type="button"
                       onClick={() => onAddPage(activeNotebook.id)}
-                      title="Créer une nouvelle feuille vierge dans ce carnet"
-                      className="inline-flex items-center gap-1 min-h-[32px] px-2.5 py-1 rounded-full bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant hover:border-light-primary font-label text-label-sm transition-colors whitespace-nowrap shrink-0"
+                      aria-label="Ajouter une page vierge"
+                      title="Ajouter une nouvelle page vierge"
+                      className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant hover:border-light-primary hover:text-light-primary transition-colors shrink-0"
                     >
-                      <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                      <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
                         note_add
                       </span>
-                      <span>+ Page</span>
                     </button>
                   </>
                 )}
               </div>
 
-              {/* Shelf & App Utilities */}
+              {/* Shelf & App Utilities (Icon-only) */}
               <div className="flex flex-wrap items-center justify-between gap-1.5 pt-2 border-t border-light-outline-variant/70">
                 <div className="flex flex-wrap items-center gap-1.5">
                   {/* Wall Background Customization Popover */}
@@ -1570,17 +1547,17 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                       type="button"
                       onClick={() => setShowWallPopover((v) => !v)}
                       aria-expanded={showWallPopover}
-                      title="Personnaliser la couleur ou la photo du mur derrière l'étagère"
-                      className={`inline-flex items-center gap-1 min-h-[30px] px-2.5 py-1 rounded-full border font-label text-label-sm transition-colors whitespace-nowrap shrink-0 ${
+                      aria-label="Fond du mur"
+                      title="Fond du mur"
+                      className={`inline-flex items-center justify-center w-8 h-8 rounded-full border transition-colors shrink-0 ${
                         showWallPopover
                           ? 'bg-light-primary text-light-on-primary border-light-primary'
                           : 'bg-light-surface-container-lowest text-light-on-surface border-light-outline-variant hover:border-light-primary hover:text-light-primary'
                       }`}
                     >
-                      <span className="material-symbols-outlined text-[15px]">
+                      <span className="material-symbols-outlined text-[17px]">
                         wallpaper
                       </span>
-                      <span>Fond du mur</span>
                     </button>
 
                     {showWallPopover && (
@@ -1677,39 +1654,40 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                   <button
                     type="button"
                     onClick={toggleMiniShelfMode}
-                    title="Réduire en étagère compacte en haut de l'écran"
-                    className="inline-flex items-center gap-1 min-h-[30px] px-2.5 py-1 rounded-full bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant hover:border-light-primary hover:text-light-primary font-label text-label-sm transition-colors whitespace-nowrap shrink-0"
+                    aria-label="Passer en mini-étagère"
+                    title="Passer en mini-étagère"
+                    className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant hover:border-light-primary hover:text-light-primary transition-colors shrink-0"
                   >
-                    <span className="material-symbols-outlined text-[15px]">
+                    <span className="material-symbols-outlined text-[17px]">
                       vertical_align_top
                     </span>
-                    <span>Mini-étagère</span>
                   </button>
 
                   <button
                     type="button"
                     onClick={onOpenBackupModal}
-                    className="inline-flex items-center gap-1 min-h-[30px] px-2.5 py-1 rounded-full bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant hover:border-light-primary hover:text-light-primary font-label text-label-sm transition-colors whitespace-nowrap shrink-0"
+                    aria-label="Sauvegarde et export"
+                    title="Sauvegarde et export"
+                    className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant hover:border-light-primary hover:text-light-primary transition-colors shrink-0"
                   >
-                    <span className="material-symbols-outlined text-[15px] text-light-tertiary">
+                    <span className="material-symbols-outlined text-[17px] text-light-tertiary">
                       save
                     </span>
-                    <span>Sauvegarde</span>
                   </button>
 
                   <button
                     type="button"
                     onClick={onOpenGuideModal}
-                    title="Ouvrir le mode d'emploi interactif"
-                    className="inline-flex items-center gap-1 min-h-[30px] px-2.5 py-1 rounded-full bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant hover:border-light-primary hover:text-light-primary font-label text-label-sm transition-colors whitespace-nowrap shrink-0"
+                    aria-label="Mode d'emploi"
+                    title="Mode d'emploi"
+                    className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant hover:border-light-primary hover:text-light-primary transition-colors shrink-0"
                   >
-                    <span className="material-symbols-outlined text-[15px] text-light-primary">
+                    <span className="material-symbols-outlined text-[17px] text-light-primary">
                       help_outline
                     </span>
-                    <span>Aide</span>
                   </button>
 
-                  <PWAInstallButton variant="inline" />
+                  <PWAInstallButton variant="inline" iconOnly />
                 </div>
 
                 <span className="font-mono text-[11px] text-light-on-surface-variant hidden xl:inline">
@@ -1966,39 +1944,31 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                           onClick={() =>
                             onOpenNotebook(activeNotebook.id, 'document', activePage.id)
                           }
-                          title="Ouvrir cette fiche en traitement de texte (Courrier)"
-                          className="inline-flex items-center gap-1 min-h-[34px] px-3 py-1 rounded-full bg-light-surface-container-low text-light-on-surface border border-light-outline-variant hover:border-light-primary font-label text-label-sm transition-colors whitespace-nowrap"
+                          aria-label="Ouvrir en mode Courrier"
+                          title="Ouvrir en mode Courrier (traitement de texte)"
+                          className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-surface-container-low text-light-on-surface border border-light-outline-variant hover:border-light-primary transition-colors"
                         >
                           <span
-                            className="material-symbols-outlined text-[15px] text-light-primary"
+                            className="material-symbols-outlined text-[18px] text-light-primary"
                             aria-hidden="true"
                           >
                             article
                           </span>
-                          <span>Courrier</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onOpenNotebook(activeNotebook.id, 'canvas')
-                          }
-                          className="inline-flex items-center min-h-[34px] px-3 py-1 rounded-full bg-light-surface-container-high text-light-on-surface border border-light-outline-variant hover:bg-light-surface-variant font-label text-label-sm transition-colors whitespace-nowrap"
-                        >
-                          Tableau libre
                         </button>
                         <button
                           type="button"
                           onClick={() =>
                             onOpenNotebook(activeNotebook.id, 'page', activePage.id)
                           }
-                          className="inline-flex items-center gap-1 min-h-[34px] px-3.5 py-1 rounded-full bg-light-primary text-light-on-primary hover:bg-light-primary-container font-label text-label-sm transition-colors whitespace-nowrap"
+                          aria-label="Ouvrir la fiche en mode Carnet"
+                          title="Ouvrir la fiche en mode Carnet"
+                          className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-primary text-light-on-primary hover:bg-light-primary-container transition-colors"
                         >
-                          <span>Éditer</span>
                           <span
-                            className="material-symbols-outlined text-[15px]"
+                            className="material-symbols-outlined text-[18px]"
                             aria-hidden="true"
                           >
-                            arrow_forward
+                            edit_note
                           </span>
                         </button>
                       </div>
@@ -2054,24 +2024,17 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                 ) : (
                   <div className="col-span-7 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant p-8 flex flex-col items-center justify-center text-center gap-4">
                     <p className="font-body text-body-lg text-light-on-surface-variant">
-                      Ouvrez le tableau libre ou créez une nouvelle fiche pour ce carnet.
+                      Créez une nouvelle fiche pour commencer à écrire dans ce carnet.
                     </p>
-                    <div className="flex items-center gap-3">
-                      <button
-                        type="button"
-                        onClick={() => onOpenNotebook(activeNotebook.id, 'canvas')}
-                        className="min-h-[40px] px-4 py-2 rounded-full bg-light-surface-container-high text-light-on-surface border border-light-outline-variant font-label text-label-lg"
-                      >
-                        Tableau libre
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onAddPage(activeNotebook.id)}
-                        className="min-h-[40px] px-4 py-2 rounded-full bg-light-primary text-light-on-primary font-label text-label-lg"
-                      >
-                        Nouvelle page vierge
-                      </button>
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onAddPage(activeNotebook.id)}
+                      aria-label="Nouvelle page vierge"
+                      title="Nouvelle page vierge"
+                      className="inline-flex items-center justify-center w-11 h-11 rounded-full bg-light-primary text-light-on-primary hover:bg-light-primary-container"
+                    >
+                      <span className="material-symbols-outlined text-[22px]">note_add</span>
+                    </button>
                   </div>
                 )}
               </section>
@@ -2144,6 +2107,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                       type="button"
                       onClick={() => setConfirmDeleteNotebookId(activeNotebook.id)}
                       aria-label="Supprimer le carnet"
+                      title="Supprimer le carnet"
                       className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-light-surface-container-high text-light-on-surface-variant border border-light-outline-variant hover:text-light-error"
                     >
                       <span className="material-symbols-outlined text-[17px]">
@@ -2154,39 +2118,46 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                       type="button"
                       onClick={() => onAddPage(activeNotebook.id)}
                       aria-label="Nouvelle page vierge"
+                      title="Nouvelle page vierge"
                       className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-light-surface-container-high text-light-on-surface border border-light-outline-variant"
                     >
                       <span className="material-symbols-outlined text-[17px]">
                         note_add
                       </span>
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => onOpenNotebook(activeNotebook.id, 'canvas')}
-                      aria-label="Ouvrir le tableau libre"
-                      className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-light-surface-container-high text-light-on-surface border border-light-outline-variant"
-                    >
-                      <span className="material-symbols-outlined text-[17px]">
-                        dashboard
-                      </span>
-                    </button>
+                    {activePage && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onOpenNotebook(activeNotebook.id, 'document', activePage.id)
+                        }
+                        aria-label="Ouvrir en mode Courrier"
+                        title="Ouvrir en mode Courrier"
+                        className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-light-surface-container-high text-light-on-surface border border-light-outline-variant"
+                      >
+                        <span className="material-symbols-outlined text-[17px] text-light-primary">
+                          article
+                        </span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() =>
                         onOpenNotebook(
                           activeNotebook.id,
-                          activeNotebook.defaultMode,
+                          'page',
                           activeNotebook.activePageId
                         )
                       }
-                      className="inline-flex items-center justify-center gap-1 min-h-[34px] px-3 py-1 rounded-full bg-light-primary text-light-on-primary font-label text-label-sm shrink-0"
+                      aria-label="Ouvrir le Carnet"
+                      title="Ouvrir en mode Carnet"
+                      className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-primary text-light-on-primary shrink-0"
                     >
-                      <span>Ouvrir</span>
                       <span
-                        className="material-symbols-outlined text-[15px]"
+                        className="material-symbols-outlined text-[18px]"
                         aria-hidden="true"
                       >
-                        arrow_forward
+                        edit_note
                       </span>
                     </button>
                   </div>

@@ -3,10 +3,12 @@ import { usePWAInstall } from '../hooks/usePWAInstall';
 
 interface PWAInstallButtonProps {
   variant?: 'inline' | 'card';
+  iconOnly?: boolean;
 }
 
 export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
   variant = 'inline',
+  iconOnly = false,
 }) => {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showGuide, setShowGuide] = useState(false);
@@ -68,18 +70,38 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
         <button
           type="button"
           onClick={isInstallable ? handleAction : () => setShowGuide(true)}
-          className="inline-flex items-center gap-1.5 min-h-[36px] px-3.5 py-1.5 rounded-full bg-light-surface-container-high text-light-on-surface border border-light-outline-variant hover:border-light-primary hover:text-light-primary font-label text-label-sm transition-colors whitespace-nowrap shrink-0"
+          title={
+            isInstallable
+              ? "Installer l'application"
+              : isInstalled
+                ? "Partager l'application"
+                : "Installer ou partager l'application"
+          }
+          aria-label={
+            isInstallable
+              ? "Installer l'application"
+              : isInstalled
+                ? "Partager l'application"
+                : "Installer ou partager l'application"
+          }
+          className={
+            iconOnly
+              ? 'inline-flex items-center justify-center w-8 h-8 rounded-full bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant hover:border-light-primary hover:text-light-primary transition-colors shrink-0'
+              : 'inline-flex items-center gap-1.5 min-h-[36px] px-3.5 py-1.5 rounded-full bg-light-surface-container-high text-light-on-surface border border-light-outline-variant hover:border-light-primary hover:text-light-primary font-label text-label-sm transition-colors whitespace-nowrap shrink-0'
+          }
         >
           <span className="material-symbols-outlined text-[16px]">
             {isInstalled ? 'menu_book' : 'install_desktop'}
           </span>
-          <span>
-            {isInstallable
-              ? "Installer l'app"
-              : isInstalled
-                ? "Partager l'app"
-                : "Installer / Aide"}
-          </span>
+          {!iconOnly && (
+            <span>
+              {isInstallable
+                ? "Installer l'app"
+                : isInstalled
+                  ? "Partager l'app"
+                  : "Installer / Aide"}
+            </span>
+          )}
         </button>
       ) : (
         <div className="p-4 rounded-lg bg-light-surface-container-low border border-light-outline-variant flex flex-wrap items-center justify-between gap-4">

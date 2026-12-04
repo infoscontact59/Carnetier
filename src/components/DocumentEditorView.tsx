@@ -473,7 +473,7 @@ export const DocumentEditorView: React.FC<DocumentEditorViewProps> = ({
               </div>
             </div>
 
-            {/* 3-Mode Switcher */}
+            {/* 2-Mode Switcher (Carnet vs Courrier) */}
             <div
               className="inline-flex items-center p-0.5 rounded-full bg-light-surface-container-high border border-light-outline-variant"
               role="tablist"
@@ -484,52 +484,49 @@ export const DocumentEditorView: React.FC<DocumentEditorViewProps> = ({
                 role="tab"
                 aria-selected="false"
                 onClick={() => onSwitchMode('page')}
-                className="inline-flex items-center min-h-[30px] px-3 py-1 rounded-full text-light-on-surface-variant hover:text-light-on-surface font-label text-label-sm whitespace-nowrap"
+                title="Revenir au mode Carnet"
+                className="inline-flex items-center gap-1 min-h-[30px] px-3 py-1 rounded-full text-light-on-surface-variant hover:text-light-on-surface font-label text-label-sm whitespace-nowrap"
               >
-                Page
+                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                  edit_note
+                </span>
+                <span>Carnet</span>
               </button>
               <button
                 type="button"
                 role="tab"
                 aria-selected="true"
-                className="inline-flex items-center min-h-[30px] px-3 py-1 rounded-full bg-light-surface-container-lowest text-light-on-surface shadow-xs font-label text-label-sm whitespace-nowrap"
+                title="Mode Courrier : traitement de texte A4"
+                className="inline-flex items-center gap-1 min-h-[30px] px-3 py-1 rounded-full bg-light-surface-container-lowest text-light-on-surface shadow-xs font-label text-label-sm whitespace-nowrap"
               >
-                Courrier
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected="false"
-                onClick={() => onSwitchMode('canvas')}
-                className="inline-flex items-center min-h-[30px] px-3 py-1 rounded-full text-light-on-surface-variant hover:text-light-on-surface font-label text-label-sm whitespace-nowrap"
-              >
-                Tableau libre
+                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                  article
+                </span>
+                <span>Courrier</span>
               </button>
             </div>
 
-            {/* Direct Document Voice, Import, Export & Share Actions */}
-            <div className="relative flex flex-wrap items-center gap-1.5">
+            {/* Icon-Only Document Voice, Import, Export & Share Actions */}
+            <div className="relative flex flex-wrap items-center gap-1">
               {voiceReader.supported && (
                 <button
                   type="button"
                   onClick={handleToggleVoiceRead}
                   aria-pressed={voiceReader.isSpeaking}
+                  aria-label={voiceReader.isSpeaking ? 'Arrêter la lecture' : 'Lire à voix haute'}
                   title={
                     voiceReader.isSpeaking
                       ? 'Arrêter la lecture à voix haute'
-                      : 'Écouter ce courrier à voix haute'
+                      : 'Lire ce courrier à voix haute'
                   }
-                  className={`inline-flex items-center gap-1 min-h-[32px] px-2.5 py-1 rounded-full border font-label text-label-sm transition-colors whitespace-nowrap ${
+                  className={`inline-flex items-center justify-center w-8 h-8 rounded-full border transition-colors shrink-0 ${
                     voiceReader.isSpeaking
                       ? 'bg-light-primary text-light-on-primary border-light-primary'
                       : 'bg-light-surface-container-low text-light-on-surface border-light-outline-variant hover:border-light-primary'
                   }`}
                 >
-                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                  <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
                     {voiceReader.isSpeaking ? 'stop_circle' : 'volume_up'}
-                  </span>
-                  <span className="hidden md:inline">
-                    {voiceReader.isSpeaking ? 'Arrêter' : 'Lire'}
                   </span>
                 </button>
               )}
@@ -539,22 +536,20 @@ export const DocumentEditorView: React.FC<DocumentEditorViewProps> = ({
                   type="button"
                   onClick={voiceDictation.toggle}
                   aria-pressed={voiceDictation.isListening}
+                  aria-label={voiceDictation.isListening ? 'Arrêter la dictée' : 'Dicter au micro'}
                   title={
                     voiceDictation.isListening
                       ? 'Arrêter la dictée vocale'
-                      : 'Dicter au micro pour écrire automatiquement'
+                      : 'Dicter au micro pour écrire'
                   }
-                  className={`inline-flex items-center gap-1 min-h-[32px] px-2.5 py-1 rounded-full border font-label text-label-sm transition-colors whitespace-nowrap ${
+                  className={`inline-flex items-center justify-center w-8 h-8 rounded-full border transition-colors shrink-0 ${
                     voiceDictation.isListening
                       ? 'bg-light-error text-light-on-error border-light-error animate-pulse'
                       : 'bg-light-surface-container-low text-light-on-surface border-light-outline-variant hover:border-light-primary'
                   }`}
                 >
-                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                  <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
                     {voiceDictation.isListening ? 'mic_off' : 'mic'}
-                  </span>
-                  <span className="hidden md:inline">
-                    {voiceDictation.isListening ? 'Écoute...' : 'Dicter'}
                   </span>
                 </button>
               )}
@@ -570,58 +565,58 @@ export const DocumentEditorView: React.FC<DocumentEditorViewProps> = ({
               <button
                 type="button"
                 onClick={() => importFileInputRef.current?.click()}
-                title="Importer un document existant (.txt, .docx, .doc, .html, .rtf)"
-                className="inline-flex items-center gap-1 min-h-[32px] px-2.5 py-1 rounded-full bg-light-surface-container-low text-light-on-surface border border-light-outline-variant hover:border-light-primary font-label text-label-sm transition-colors whitespace-nowrap"
+                aria-label="Importer un document"
+                title="Importer un document (.txt, .docx, .doc, .html, .rtf)"
+                className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-light-surface-container-low text-light-on-surface border border-light-outline-variant hover:border-light-primary transition-colors shrink-0"
               >
-                <span className="material-symbols-outlined text-[16px] text-light-primary">
+                <span className="material-symbols-outlined text-[17px] text-light-primary">
                   upload_file
                 </span>
-                <span className="hidden sm:inline">Importer</span>
               </button>
 
               <button
                 type="button"
                 onClick={handleExportDoc}
+                aria-label="Télécharger en Word (.doc)"
                 title="Télécharger au format Word (.doc)"
-                className="inline-flex items-center gap-1 min-h-[32px] px-2.5 py-1 rounded-full bg-light-primary text-light-on-primary hover:bg-light-primary-container font-label text-label-sm transition-colors whitespace-nowrap"
+                className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-light-primary text-light-on-primary hover:bg-light-primary-container transition-colors shrink-0"
               >
-                <span className="material-symbols-outlined text-[16px]">
+                <span className="material-symbols-outlined text-[17px]">
                   description
                 </span>
-                <span>.doc</span>
               </button>
 
               <button
                 type="button"
                 onClick={handleExportPdf}
-                title="Télécharger directement le fichier PDF (.pdf)"
-                className="inline-flex items-center gap-1 min-h-[32px] px-2.5 py-1 rounded-full bg-light-surface-container-low text-light-on-surface border border-light-outline-variant hover:border-light-primary font-label text-label-sm transition-colors whitespace-nowrap"
+                aria-label="Télécharger en PDF"
+                title="Télécharger en PDF (.pdf)"
+                className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-light-surface-container-low text-light-on-surface border border-light-outline-variant hover:border-light-primary transition-colors shrink-0"
               >
-                <span className="material-symbols-outlined text-[16px] text-light-primary">
+                <span className="material-symbols-outlined text-[17px] text-light-primary">
                   picture_as_pdf
                 </span>
-                <span>PDF</span>
               </button>
 
               <button
                 type="button"
                 onClick={handlePrint}
+                aria-label="Imprimer ce courrier"
                 title="Imprimer ce courrier"
-                className="inline-flex items-center gap-1 min-h-[32px] px-2.5 py-1 rounded-full bg-light-surface-container-low text-light-on-surface border border-light-outline-variant hover:border-light-primary font-label text-label-sm transition-colors whitespace-nowrap"
+                className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-light-surface-container-low text-light-on-surface border border-light-outline-variant hover:border-light-primary transition-colors shrink-0"
               >
-                <span className="material-symbols-outlined text-[16px]">print</span>
-                <span className="hidden sm:inline">Imprimer</span>
+                <span className="material-symbols-outlined text-[17px]">print</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setShowShareMenu((v) => !v)}
                 aria-expanded={showShareMenu}
-                aria-label="Partager ou envoyer par mail"
-                className="inline-flex items-center gap-1 min-h-[32px] px-2.5 py-1 rounded-full bg-light-surface-container-low text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container-high font-label text-label-sm transition-colors whitespace-nowrap"
+                aria-label="Envoyer ou exporter"
+                title="Envoyer par e-mail, copier ou sauvegarder"
+                className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-light-surface-container-low text-light-on-surface border border-light-outline-variant hover:border-light-primary transition-colors shrink-0"
               >
-                <span className="material-symbols-outlined text-[16px]">mail</span>
-                <span className="hidden sm:inline">Envoyer</span>
+                <span className="material-symbols-outlined text-[17px]">mail</span>
               </button>
 
               {showShareMenu && (
@@ -741,11 +736,11 @@ export const DocumentEditorView: React.FC<DocumentEditorViewProps> = ({
               <button
                 type="button"
                 onClick={ribbonPanel.resetPosition}
+                aria-label="Réancrer le ruban en haut"
                 title="Réancrer le ruban en haut"
-                className="inline-flex items-center gap-1 h-7 px-2 rounded-full bg-light-surface-container-lowest border border-light-outline-variant hover:border-light-primary font-label text-xs text-light-primary shrink-0"
+                className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-light-surface-container-lowest border border-light-outline-variant hover:border-light-primary text-light-primary shrink-0"
               >
                 <span className="material-symbols-outlined text-[14px]">anchor</span>
-                <span>Réancrer</span>
               </button>
             )}
 
@@ -1000,27 +995,27 @@ export const DocumentEditorView: React.FC<DocumentEditorViewProps> = ({
               })}
             </div>
 
-            {/* Letter template & reimport */}
+            {/* Letter template & reimport (Icon-Only) */}
             <div className="flex items-center gap-1 ml-auto">
               <button
                 type="button"
                 onClick={handleInsertLetterTemplate}
+                aria-label="Appliquer le modèle courrier"
                 title="Ajouter en-tête et formule de politesse de courrier"
-                className="inline-flex items-center gap-1 h-7 px-2.5 rounded-full bg-light-surface-container-lowest border border-light-outline-variant hover:border-light-primary font-label text-label-sm text-light-primary whitespace-nowrap"
+                className="inline-flex items-center justify-center w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-light-surface-container-lowest border border-light-outline-variant hover:border-light-primary text-light-primary shrink-0"
               >
-                <span className="material-symbols-outlined text-[15px]">
+                <span className="material-symbols-outlined text-[16px]">
                   mark_email_read
                 </span>
-                <span>Modèle courrier</span>
               </button>
               <button
                 type="button"
                 onClick={handleReimportFromNote}
-                title="Réimporter le texte actuel de la feuille de notes"
-                className="inline-flex items-center gap-1 h-7 px-2.5 rounded-full bg-light-surface-container-lowest border border-light-outline-variant hover:border-light-primary font-label text-label-sm text-light-on-surface-variant whitespace-nowrap"
+                aria-label="Réimporter les notes du Carnet"
+                title="Réimporter le texte actuel de la fiche du Carnet"
+                className="inline-flex items-center justify-center w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-light-surface-container-lowest border border-light-outline-variant hover:border-light-primary text-light-on-surface-variant shrink-0"
               >
-                <span className="material-symbols-outlined text-[15px]">sync</span>
-                <span className="hidden md:inline">Réimporter notes</span>
+                <span className="material-symbols-outlined text-[16px]">sync</span>
               </button>
             </div>
           </div>
@@ -1073,7 +1068,7 @@ export const DocumentEditorView: React.FC<DocumentEditorViewProps> = ({
         </article>
       </main>
 
-      {/* Bottom Quick-Format Dock (Movable) */}
+      {/* Bottom Quick-Action Dock (Movable, No Duplicate Formatting Buttons) */}
       <div
         ref={dockPanel.panelRef}
         style={
@@ -1094,7 +1089,7 @@ export const DocumentEditorView: React.FC<DocumentEditorViewProps> = ({
         }`}
       >
         <div
-          className={`pointer-events-auto inline-flex items-center gap-0.5 sm:gap-1 px-2 py-1 rounded-full bg-light-surface-container-lowest border overflow-x-auto max-w-full ${
+          className={`pointer-events-auto inline-flex items-center gap-1 px-2 py-1 rounded-full bg-light-surface-container-lowest border overflow-x-auto max-w-full ${
             dockPanel.position
               ? 'border-light-primary/60 shadow-2xl'
               : 'border-light-outline-variant shadow-lg'
@@ -1127,83 +1122,11 @@ export const DocumentEditorView: React.FC<DocumentEditorViewProps> = ({
 
           <button
             type="button"
-            aria-pressed={activeFormats.bold}
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => applyCmd('bold')}
-            aria-label="Gras"
-            title="Gras"
-            className={`w-8 h-8 sm:w-9 sm:h-9 rounded-full inline-flex items-center justify-center transition-colors shrink-0 ${
-              activeFormats.bold
-                ? 'bg-light-primary text-light-on-primary'
-                : 'hover:bg-light-surface-container'
-            }`}
-          >
-            <span className="material-symbols-outlined text-[18px]">format_bold</span>
-          </button>
-          <button
-            type="button"
-            aria-pressed={activeFormats.italic}
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => applyCmd('italic')}
-            aria-label="Italique"
-            title="Italique"
-            className={`w-8 h-8 sm:w-9 sm:h-9 rounded-full inline-flex items-center justify-center transition-colors shrink-0 ${
-              activeFormats.italic
-                ? 'bg-light-primary text-light-on-primary'
-                : 'hover:bg-light-surface-container'
-            }`}
-          >
-            <span className="material-symbols-outlined text-[18px]">format_italic</span>
-          </button>
-          <button
-            type="button"
-            aria-pressed={activeFormats.underline}
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => applyCmd('underline')}
-            aria-label="Souligner"
-            title="Souligner"
-            className={`w-8 h-8 sm:w-9 sm:h-9 rounded-full inline-flex items-center justify-center transition-colors shrink-0 ${
-              activeFormats.underline
-                ? 'bg-light-primary text-light-on-primary'
-                : 'hover:bg-light-surface-container'
-            }`}
-          >
-            <span className="material-symbols-outlined text-[18px]">
-              format_underlined
-            </span>
-          </button>
-          <button
-            type="button"
-            aria-pressed={activeFormats.highlight}
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() =>
-              applyCmd(
-                'hiliteColor',
-                activeFormats.highlight ? 'transparent' : '#FDEEA8'
-              )
-            }
-            aria-label="Surligner"
-            title="Surligner"
-            className={`w-8 h-8 sm:w-9 sm:h-9 rounded-full inline-flex items-center justify-center transition-colors shrink-0 ${
-              activeFormats.highlight
-                ? 'bg-light-primary text-light-on-primary'
-                : 'hover:bg-sticky-butter'
-            }`}
-          >
-            <span className="material-symbols-outlined text-[18px]">
-              ink_highlighter
-            </span>
-          </button>
-
-          <div className="w-px h-5 bg-light-outline-variant mx-0.5 shrink-0" />
-
-          <button
-            type="button"
             onClick={handleUndo}
             disabled={undoStack.length === 0}
             aria-label="Annuler"
             title="Annuler"
-            className="w-8 h-8 sm:w-9 sm:h-9 rounded-full hover:bg-light-surface-container disabled:opacity-35 inline-flex items-center justify-center shrink-0"
+            className="w-8 h-8 rounded-full hover:bg-light-surface-container disabled:opacity-35 inline-flex items-center justify-center shrink-0"
           >
             <span className="material-symbols-outlined text-[18px]">undo</span>
           </button>
@@ -1213,7 +1136,7 @@ export const DocumentEditorView: React.FC<DocumentEditorViewProps> = ({
             disabled={redoStack.length === 0}
             aria-label="Rétablir"
             title="Rétablir"
-            className="w-8 h-8 sm:w-9 sm:h-9 rounded-full hover:bg-light-surface-container disabled:opacity-35 inline-flex items-center justify-center shrink-0"
+            className="w-8 h-8 rounded-full hover:bg-light-surface-container disabled:opacity-35 inline-flex items-center justify-center shrink-0"
           >
             <span className="material-symbols-outlined text-[18px]">redo</span>
           </button>
@@ -1223,22 +1146,23 @@ export const DocumentEditorView: React.FC<DocumentEditorViewProps> = ({
           <button
             type="button"
             onClick={handleExportPdf}
+            aria-label="Télécharger en PDF"
             title="Télécharger en PDF (.pdf)"
-            className="inline-flex items-center gap-1 h-8 px-2.5 rounded-full bg-light-surface-container text-light-on-surface border border-light-outline-variant hover:border-light-primary font-label text-label-sm whitespace-nowrap shrink-0"
+            className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-light-surface-container text-light-primary border border-light-outline-variant hover:border-light-primary shrink-0"
           >
-            <span className="material-symbols-outlined text-[15px] text-light-primary">
+            <span className="material-symbols-outlined text-[17px]">
               picture_as_pdf
             </span>
-            <span>PDF</span>
           </button>
 
           <button
             type="button"
             onClick={handleExportDoc}
-            className="inline-flex items-center gap-1 h-8 px-3 rounded-full bg-light-primary text-light-on-primary font-label text-label-sm whitespace-nowrap shrink-0"
+            aria-label="Télécharger en Word (.doc)"
+            title="Télécharger en Word (.doc)"
+            className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-light-primary text-light-on-primary hover:bg-light-primary-container shrink-0"
           >
-            <span className="material-symbols-outlined text-[15px]">download</span>
-            <span>.doc</span>
+            <span className="material-symbols-outlined text-[17px]">download</span>
           </button>
         </div>
       </div>

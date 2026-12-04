@@ -18,16 +18,13 @@ import { BookshelfView } from './components/BookshelfView';
 import { NewNotebookModal } from './components/NewNotebookModal';
 import { NoteEditorView } from './components/NoteEditorView';
 import { DocumentEditorView } from './components/DocumentEditorView';
-import { FreeCanvasView } from './components/FreeCanvasView';
 import { BackupExportModal } from './components/BackupExportModal';
 import { UserGuideModal } from './components/UserGuideModal';
 
-type ActiveScreen = 'shelf' | 'editor' | 'document' | 'canvas';
+type ActiveScreen = 'shelf' | 'editor' | 'document';
 
 function modeToScreen(mode: NotebookMode): ActiveScreen {
-  if (mode === 'canvas') return 'canvas';
-  if (mode === 'document') return 'document';
-  return 'editor';
+  return mode === 'document' ? 'document' : 'editor';
 }
 
 export default function App() {
@@ -180,9 +177,6 @@ export default function App() {
   }) => {
     const id = `nb-${Date.now()}`;
     const firstPageId = `${id}-p1`;
-    const isCanvas = payload.defaultPaper === 'canvas';
-    const pagePaper: Exclude<PaperType, 'canvas'> =
-      payload.defaultPaper === 'canvas' ? 'dotted' : payload.defaultPaper;
     const isPureBlank = payload.startCompletelyBlank;
 
     const newNotebook: Notebook = {
@@ -191,28 +185,13 @@ export default function App() {
       category: payload.category,
       bindingColor: payload.bindingColor,
       defaultPaper: payload.defaultPaper,
-      defaultMode: isCanvas ? 'canvas' : 'page',
+      defaultMode: 'page',
       spineHeight: 'md',
       spineWidth: 'sm',
       updatedAtLabel: "Aujourd'hui",
       activePageId: firstPageId,
-      boardTitle: 'Planche 1 · Libre',
-      boardCards: isPureBlank
-        ? []
-        : [
-            {
-              id: `${id}-b1`,
-              kind: 'sticky',
-              title: 'Premières idées',
-              color: 'butter',
-              rotation: -1,
-              pinned: true,
-              body: 'Glissez ce post-it ou ajoutez vos croquis sur le tableau libre.',
-              x: 0,
-              y: 0,
-              column: 'left',
-            },
-          ],
+      boardTitle: 'Notes',
+      boardCards: [],
       boardStrokes: [],
       pages: [
         {
@@ -221,7 +200,7 @@ export default function App() {
           title: isPureBlank ? '' : payload.title,
           body: isPureBlank
             ? ''
-            : 'Première feuille prête pour vos notes, listes à cocher et croquis au stylet.',
+            : 'Première feuille prête pour vos notes, listes à cocher, Post-its et croquis.',
           updatedAtLabel: "Aujourd'hui",
           timestampLabel: formatCurrentDateLabel(),
           tags: isPureBlank ? [] : ['nouveau'],
@@ -233,8 +212,20 @@ export default function App() {
           showSketchBlock: !isPureBlank,
           sketchCaption: isPureBlank ? '' : 'Zone de croquis prête pour le stylet.',
           sketchStrokes: [],
+          stickies: isPureBlank
+            ? []
+            : [
+                {
+                  id: `${id}-st1`,
+                  title: 'Post-it',
+                  body: 'Glissez cette note où vous voulez sur la feuille.',
+                  color: 'butter',
+                  x: 0,
+                  y: 0,
+                },
+              ],
           pageStrokes: [],
-          paperType: pagePaper,
+          paperType: payload.defaultPaper,
         },
       ],
     };
@@ -249,7 +240,7 @@ export default function App() {
       lastBackupTime: prev.autoBackup ? formatCurrentTime() : prev.lastBackupTime,
     }));
     setShowNewModal(false);
-    setScreen(isCanvas ? 'canvas' : 'editor');
+    setScreen('editor');
   };
 
   const handleDeleteNotebook = (notebookId: string) => {
@@ -279,9 +270,6 @@ export default function App() {
     const nextNum =
       target.pages.reduce((max, p) => Math.max(max, p.pageNumber), 0) + 1;
     const newPageId = `${notebookId}-p${Date.now()}`;
-    const paper: Exclude<PaperType, 'canvas'> =
-      target.defaultPaper === 'canvas' ? 'dotted' : target.defaultPaper;
-
     const newPage: NotePage = {
       id: newPageId,
       pageNumber: nextNum,
@@ -296,8 +284,9 @@ export default function App() {
       showSketchBlock: false,
       sketchCaption: '',
       sketchStrokes: [],
+      stickies: [],
       pageStrokes: [],
-      paperType: paper,
+      paperType: target.defaultPaper,
     };
 
     updateStateWithNotebooks((notebooks) =>
@@ -387,16 +376,6 @@ export default function App() {
                   : p
               ),
             }
-          : nb
-      )
-    );
-  };
-
-  const handleUpdateNotebook = (updatedNotebook: Notebook) => {
-    updateStateWithNotebooks((notebooks) =>
-      notebooks.map((nb) =>
-        nb.id === updatedNotebook.id
-          ? { ...updatedNotebook, updatedAtLabel: "Modifié aujourd'hui" }
           : nb
       )
     );
@@ -520,19 +499,6 @@ export default function App() {
           onUpdatePage={(updatedPage) =>
             handleUpdatePage(activeNotebook.id, updatedPage)
           }
-          onOpenBackupModal={() => setShowBackupModal(true)}
-        />
-      )}
-
-      {screen === 'canvas' && activeNotebook && (
-        <FreeCanvasView
-          notebook={activeNotebook}
-          onBackToShelf={() => setScreen('shelf')}
-          onSwitchMode={(mode) => setScreen(modeToScreen(mode))}
-          onRenameNotebook={(title) =>
-            handleRenameNotebook(activeNotebook.id, title)
-          }
-          onUpdateNotebook={handleUpdateNotebook}
           onOpenBackupModal={() => setShowBackupModal(true)}
         />
       )}

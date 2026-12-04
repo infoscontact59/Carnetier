@@ -15,9 +15,9 @@ export type BindingColor =
   | 'teal'
   | 'cream';
 
-export type PaperType = 'dotted' | 'lined' | 'blank' | 'canvas';
+export type PaperType = 'dotted' | 'lined' | 'blank';
 
-export type NotebookMode = 'page' | 'document' | 'canvas';
+export type NotebookMode = 'page' | 'document';
 
 export type StickyColor = 'butter' | 'mint' | 'blush';
 
@@ -54,6 +54,15 @@ export interface StrokePath {
   isHighlighter?: boolean;
 }
 
+export interface NoteStickyItem {
+  id: string;
+  title: string;
+  body: string;
+  color: StickyColor;
+  x: number;
+  y: number;
+}
+
 export interface NotePage {
   id: string;
   pageNumber: number;
@@ -73,8 +82,9 @@ export interface NotePage {
   sketchCaption?: string;
   sketchStrokes: StrokePath[];
   sketchPos?: { x: number; y: number };
+  stickies?: NoteStickyItem[];
   pageStrokes?: StrokePath[];
-  paperType: Exclude<PaperType, 'canvas'>;
+  paperType: PaperType;
   sheetWidth?: 'standard' | 'wide' | 'full';
   sheetMinHeight?: number;
 }
