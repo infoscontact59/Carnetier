@@ -61,6 +61,7 @@ interface BookshelfViewProps {
   onOpenNotebook: (notebookId: string, mode?: NotebookMode, pageId?: string) => void;
   onOpenNewModal: () => void;
   onOpenBackupModal: () => void;
+  onOpenGuideModal: () => void;
   onAddPage: (notebookId: string) => void;
   onRenameNotebook: (notebookId: string, title: string) => void;
   onReorderNotebooks: (sourceId: string, targetId: string) => void;
@@ -84,6 +85,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
   onOpenNotebook,
   onOpenNewModal,
   onOpenBackupModal,
+  onOpenGuideModal,
   onAddPage,
   onRenameNotebook,
   onReorderNotebooks,
@@ -978,7 +980,18 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
               )}
             </form>
 
-            {/* Discreet Shelf Options Menu (Always accessible even when shelf-only idle) */}
+            {/* Discreet Help Guide Button */}
+            <button
+              type="button"
+              onClick={onOpenGuideModal}
+              aria-label="Ouvrir le mode d'emploi"
+              title="Mode d'emploi"
+              className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-surface-container-low text-light-on-surface-variant border border-light-outline-variant hover:border-light-primary hover:text-light-primary transition-colors shrink-0"
+            >
+              <span className="material-symbols-outlined text-[18px]">help_outline</span>
+            </button>
+
+            {/* Discreet Shelf Options Menu */}
             <div ref={headerToolsRef} className="relative">
               <button
                 type="button"
@@ -1110,6 +1123,19 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                         save
                       </span>
                       <span>Sauvegarde et export</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowHeaderTools(false);
+                        onOpenGuideModal();
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-lg hover:bg-light-surface-container flex items-center gap-2 font-label text-label-sm text-light-on-surface text-left"
+                    >
+                      <span className="material-symbols-outlined text-[17px] text-light-primary">
+                        help_outline
+                      </span>
+                      <span>Mode d&apos;emploi</span>
                     </button>
                     <div className="pt-1">
                       <PWAInstallButton variant="inline" />
@@ -1669,6 +1695,18 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                       save
                     </span>
                     <span>Sauvegarde</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={onOpenGuideModal}
+                    title="Ouvrir le mode d'emploi interactif"
+                    className="inline-flex items-center gap-1 min-h-[30px] px-2.5 py-1 rounded-full bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant hover:border-light-primary hover:text-light-primary font-label text-label-sm transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <span className="material-symbols-outlined text-[15px] text-light-primary">
+                      help_outline
+                    </span>
+                    <span>Aide</span>
                   </button>
 
                   <PWAInstallButton variant="inline" />

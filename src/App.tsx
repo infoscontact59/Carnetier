@@ -20,6 +20,7 @@ import { NoteEditorView } from './components/NoteEditorView';
 import { DocumentEditorView } from './components/DocumentEditorView';
 import { FreeCanvasView } from './components/FreeCanvasView';
 import { BackupExportModal } from './components/BackupExportModal';
+import { UserGuideModal } from './components/UserGuideModal';
 
 type ActiveScreen = 'shelf' | 'editor' | 'document' | 'canvas';
 
@@ -36,6 +37,7 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState('');
   const [showNewModal, setShowNewModal] = useState(false);
   const [showBackupModal, setShowBackupModal] = useState(false);
+  const [showGuideModal, setShowGuideModal] = useState(false);
   const appContainerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -473,6 +475,7 @@ export default function App() {
           onOpenNotebook={handleOpenNotebook}
           onOpenNewModal={() => setShowNewModal(true)}
           onOpenBackupModal={() => setShowBackupModal(true)}
+          onOpenGuideModal={() => setShowGuideModal(true)}
           onAddPage={(id) => handleAddPage(id, true)}
           onRenameNotebook={handleRenameNotebook}
           onReorderNotebooks={handleReorderNotebooks}
@@ -549,6 +552,13 @@ export default function App() {
           onClose={() => setShowBackupModal(false)}
           onToggleAutoBackup={handleToggleAutoBackup}
           onImportNotebooks={handleImportNotebooks}
+        />
+      )}
+
+      {showGuideModal && (
+        <UserGuideModal
+          onClose={() => setShowGuideModal(false)}
+          onOpenNewNotebook={() => setShowNewModal(true)}
         />
       )}
     </div>
