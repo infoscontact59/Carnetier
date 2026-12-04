@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   BindingColor,
   CarnetierState,
@@ -36,12 +36,37 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState('');
   const [showNewModal, setShowNewModal] = useState(false);
   const [showBackupModal, setShowBackupModal] = useState(false);
+  const appContainerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (state.autoBackup) {
       saveCarnetierState(state);
     }
   }, [state]);
+
+  useEffect(() => {
+    const el = appContainerRef.current;
+    if (!el || typeof window === 'undefined' || window.parent === window) return;
+
+    const notifyHeight = () => {
+      const height = Math.ceil(el.getBoundingClientRect().height);
+      const isShelfIdle = screen === 'shelf' && !state.selectedNotebookId;
+      window.parent.postMessage(
+        {
+          type: 'carnetier:resize',
+          height,
+          isShelfIdle,
+        },
+        '*'
+      );
+    };
+
+    notifyHeight();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => notifyHeight());
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [screen, state.selectedNotebookId]);
 
   const updateStateWithNotebooks = (
     updater: (notebooks: Notebook[]) => Notebook[],
@@ -430,7 +455,7 @@ export default function App() {
   };
 
   return (
-    <>
+    <div ref={appContainerRef}>
       {screen === 'shelf' && (
         <BookshelfView
           notebooks={state.notebooks}
@@ -526,6 +551,6 @@ export default function App() {
           onImportNotebooks={handleImportNotebooks}
         />
       )}
-    </>
+    </div>
   );
 }

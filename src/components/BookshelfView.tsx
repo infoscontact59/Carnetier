@@ -773,13 +773,13 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
 
   if (miniShelfMode) {
     return (
-      <div className="min-h-screen flex flex-col bg-light-surface text-light-on-surface">
+      <div className="h-auto w-full flex flex-col bg-light-surface text-light-on-surface border-b border-light-outline-variant shadow-sm rounded-b-2xl">
         {/* Compact Mini-Shelf Docked at Very Top */}
         <section
           aria-label="Mode mini-étagère"
-          className="sticky top-0 z-30 bg-light-surface border-b border-light-outline-variant shadow-sm"
+          className="sticky top-0 z-30 bg-light-surface rounded-b-2xl"
         >
-          <div className="max-w-6xl mx-auto px-3 sm:px-6 pt-2.5 pb-3 flex flex-col gap-2">
+          <div className="max-w-6xl mx-auto px-3 sm:px-6 pt-2.5 pb-3.5 flex flex-col gap-2">
             {/* Compact Top Utility Strip */}
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 overflow-x-auto">
@@ -869,24 +869,20 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
             </div>
           </div>
         </section>
-
-        {/* Quiet Breathing Area Explaining 1-Tap Return */}
-        <main className="flex-1 flex flex-col items-center justify-center px-6 py-10 text-center gap-3 text-light-on-surface-variant">
-          <span className="material-symbols-outlined text-[32px] text-light-outline">
-            vertical_align_top
-          </span>
-          <p className="font-body text-body-md max-w-sm">
-            <strong>Mode mini-étagère actif :</strong> touchez directement un carnet
-            ci-dessus pour l&apos;ouvrir, ou cliquez sur{' '}
-            <strong>« Vue complète »</strong> pour retrouver vos aperçus détaillés.
-          </p>
-        </main>
       </div>
     );
   }
 
+  const isShelfIdle = !activeNotebook && filteredNotebooks.length > 0;
+
   return (
-    <div className="min-h-screen flex flex-col bg-light-surface text-light-on-surface">
+    <div
+      className={`flex flex-col bg-light-surface text-light-on-surface transition-all duration-200 ${
+        isShelfIdle
+          ? 'h-auto rounded-b-2xl border-b border-light-outline-variant shadow-sm'
+          : 'min-h-screen'
+      }`}
+    >
       <input
         ref={wallFileInputRef}
         type="file"
@@ -1132,7 +1128,13 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
       </header>
 
       {/* Main Workspace */}
-      <main className="flex-1 px-3 sm:px-6 py-3 sm:py-4">
+      <main
+        className={
+          isShelfIdle
+            ? 'px-3 sm:px-6 pt-2.5 pb-4'
+            : 'flex-1 px-3 sm:px-6 py-3 sm:py-4'
+        }
+      >
         <div className="max-w-6xl mx-auto flex flex-col gap-3.5 sm:gap-4">
           {/* Filter Row (Dynamic Shelves + Add Shelf) */}
           <nav
