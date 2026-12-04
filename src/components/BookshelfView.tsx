@@ -286,6 +286,12 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
   }, [showWallPopover, showHeaderTools]);
 
   useEffect(() => {
+    if (!selectedNotebookId) {
+      setShowHeaderTools(false);
+    }
+  }, [selectedNotebookId]);
+
+  useEffect(() => {
     if (!isResizingShelf) return;
 
     const handleMove = (e: PointerEvent) => {
@@ -877,10 +883,10 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
 
   return (
     <div
-      className={`flex flex-col bg-light-surface text-light-on-surface transition-all duration-200 ${
+      className={`flex flex-col text-light-on-surface transition-all duration-200 ${
         isShelfIdle
-          ? 'h-auto rounded-b-2xl border-b border-light-outline-variant shadow-sm'
-          : 'min-h-screen'
+          ? 'h-auto bg-transparent'
+          : 'min-h-screen bg-light-surface'
       }`}
     >
       <input
@@ -891,7 +897,8 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
         className="hidden"
       />
 
-      {/* Top Header (Compact & Aligned) */}
+      {/* Top Header (Hidden when all notebooks are closed on shelf) */}
+      {!isShelfIdle && (
       <header className="sticky top-0 z-20 bg-light-surface border-b border-light-outline-variant px-3 sm:px-6 py-2 sm:py-2.5">
         <div className="max-w-6xl mx-auto flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-4">
           <div className="flex items-center justify-between gap-2">
@@ -1126,17 +1133,19 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
           </div>
         </div>
       </header>
+      )}
 
       {/* Main Workspace */}
       <main
         className={
           isShelfIdle
-            ? 'px-3 sm:px-6 pt-2.5 pb-4'
+            ? 'px-2.5 sm:px-6 pt-2.5 pb-3'
             : 'flex-1 px-3 sm:px-6 py-3 sm:py-4'
         }
       >
         <div className="max-w-6xl mx-auto flex flex-col gap-3.5 sm:gap-4">
-          {/* Filter Row (Dynamic Shelves + Add Shelf) */}
+          {/* Filter Row (Dynamic Shelves + Add Shelf, hidden when shelf is closed) */}
+          {!isShelfIdle && (
           <nav
             aria-label="Filtrer les étagères"
             className="flex flex-wrap items-center justify-between gap-2"
@@ -1241,10 +1250,12 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
               <span>Glisser pour classer</span>
             </span>
           </nav>
+          )}
 
           {/* Compact Useful-Width / Resizable Shelf + Contextual Principales Commandes Panel */}
           <div className="flex flex-wrap items-end gap-3 sm:gap-5">
             {/* Mobile Portrait Shelf Header & Discreet Resize Controls */}
+            {!isShelfIdle && (
             <div className="w-full flex items-center justify-between gap-2 px-0.5 sm:hidden">
               <div className="flex items-baseline gap-2 min-w-0">
                 <h2 id="shelf-pc-title" className="font-headline text-title-md text-light-on-surface truncate">
@@ -1288,11 +1299,13 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                 )}
               </div>
             </div>
+            )}
 
             {/* Shelf sized to useful width or stretched manually by user */}
             <section
               ref={shelfSectionRef}
-              aria-labelledby="shelf-pc-title"
+              aria-label={isShelfIdle ? 'Mon étagère de carnets' : undefined}
+              aria-labelledby={isShelfIdle ? undefined : 'shelf-pc-title'}
               style={
                 customShelfWidth !== null
                   ? { width: `${customShelfWidth}px`, maxWidth: '100%' }
@@ -1330,7 +1343,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                     </button>
                   </div>
 
-                  {customShelfWidth !== null && (
+                  {!isShelfIdle && customShelfWidth !== null && (
                     <button
                       type="button"
                       onClick={resetShelfWidth}
