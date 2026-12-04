@@ -117,8 +117,10 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
     return { mode: 'preset', presetId: 'warm-paper' };
   });
   const [showWallPopover, setShowWallPopover] = useState(false);
+  const [showHeaderTools, setShowHeaderTools] = useState(false);
   const [wallError, setWallError] = useState<string | null>(null);
   const wallPopoverRef = useRef<HTMLDivElement | null>(null);
+  const headerToolsRef = useRef<HTMLDivElement | null>(null);
   const wallFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [customShelfWidth, setCustomShelfWidth] = useState<number | null>(() => {
@@ -262,15 +264,26 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
         : { background: activeWallPreset.bg };
 
   useEffect(() => {
-    if (!showWallPopover) return;
+    if (!showWallPopover && !showHeaderTools) return;
     const handleOutside = (e: PointerEvent) => {
-      if (wallPopoverRef.current && !wallPopoverRef.current.contains(e.target as Node)) {
+      if (
+        showWallPopover &&
+        wallPopoverRef.current &&
+        !wallPopoverRef.current.contains(e.target as Node)
+      ) {
         setShowWallPopover(false);
+      }
+      if (
+        showHeaderTools &&
+        headerToolsRef.current &&
+        !headerToolsRef.current.contains(e.target as Node)
+      ) {
+        setShowHeaderTools(false);
       }
     };
     window.addEventListener('pointerdown', handleOutside);
     return () => window.removeEventListener('pointerdown', handleOutside);
-  }, [showWallPopover]);
+  }, [showWallPopover, showHeaderTools]);
 
   useEffect(() => {
     if (!isResizingShelf) return;
@@ -874,54 +887,64 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
 
   return (
     <div className="min-h-screen flex flex-col bg-light-surface text-light-on-surface">
-      {/* Top Header */}
-      <header className="sticky top-0 z-20 bg-light-surface border-b border-light-outline-variant px-4 sm:px-page-margin py-3 sm:py-4">
-        <div className="max-w-6xl mx-auto flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 sm:gap-6">
+      <input
+        ref={wallFileInputRef}
+        type="file"
+        accept="image/*"
+        onChange={handleWallPhotoChange}
+        className="hidden"
+      />
+
+      {/* Top Header (Compact & Aligned) */}
+      <header className="sticky top-0 z-20 bg-light-surface border-b border-light-outline-variant px-3 sm:px-6 py-2 sm:py-2.5">
+        <div className="max-w-6xl mx-auto flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-4">
           <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5 sm:gap-3.5">
-              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-md bg-light-primary text-light-on-primary flex items-center justify-center shadow-sm shrink-0">
-                <span className="material-symbols-outlined material-symbols-filled text-[20px] sm:text-[22px]">
+            <div className="flex items-center gap-2 sm:gap-2.5">
+              <div className="w-8 h-8 rounded-md bg-light-primary text-light-on-primary flex items-center justify-center shadow-xs shrink-0">
+                <span className="material-symbols-outlined material-symbols-filled text-[18px]">
                   menu_book
                 </span>
               </div>
               <div>
-                <h1 className="font-headline text-headline-md text-light-on-surface leading-tight">
+                <h1 className="font-headline text-title-lg text-light-on-surface leading-tight">
                   Carnetier
                 </h1>
                 <button
                   type="button"
                   onClick={onOpenBackupModal}
-                  className="font-mono text-mono-sm text-light-on-surface-variant hover:text-light-primary flex items-center gap-1.5 tabular-nums transition-colors"
+                  className="font-mono text-[11px] text-light-on-surface-variant hover:text-light-primary flex items-center gap-1 tabular-nums transition-colors"
                 >
-                  <span className="material-symbols-outlined text-[14px] sm:text-[15px] text-light-tertiary">
+                  <span className="material-symbols-outlined text-[13px] text-light-tertiary">
                     offline_pin
                   </span>
                   <span className="sm:hidden">Hors ligne</span>
                   <span className="hidden sm:inline">
-                    {notebooks.length} {notebooks.length > 1 ? 'carnets' : 'carnet'} · Hors ligne sur cet ordinateur
+                    {notebooks.length} {notebooks.length > 1 ? 'carnets' : 'carnet'} · Hors ligne
                   </span>
                 </button>
               </div>
             </div>
 
-            {/* Mobile primary CTA */}
-            <button
-              type="button"
-              onClick={onOpenNewModal}
-              className="sm:hidden inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 py-2 rounded-full bg-light-primary text-light-on-primary shadow-sm hover:bg-light-primary-container active:scale-[0.98] transition-all shrink-0"
-            >
-              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                add
-              </span>
-              <span className="font-label text-label-lg whitespace-nowrap">Nouveau</span>
-            </button>
+            {/* Mobile primary CTA + Compact Options */}
+            <div className="flex items-center gap-1.5 sm:hidden">
+              <button
+                type="button"
+                onClick={onOpenNewModal}
+                className="inline-flex items-center justify-center gap-1 min-h-[34px] px-3 py-1 rounded-full bg-light-primary text-light-on-primary shadow-xs hover:bg-light-primary-container active:scale-[0.98] transition-all shrink-0"
+              >
+                <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+                  add
+                </span>
+                <span className="font-label text-label-sm whitespace-nowrap">Nouveau</span>
+              </button>
+            </div>
           </div>
 
-          <div className="flex items-center gap-3 flex-1 justify-end sm:max-w-xl">
+          <div className="flex items-center gap-2 flex-1 justify-end sm:max-w-xl">
             <form
               role="search"
               onSubmit={(e) => e.preventDefault()}
-              className="flex items-center flex-1 sm:max-w-sm min-h-[44px] pl-4 pr-2 rounded-full bg-light-surface-container-lowest border border-light-outline-variant focus-within:border-light-primary transition-colors"
+              className="flex items-center flex-1 sm:max-w-xs min-h-[36px] pl-3 pr-1.5 rounded-full bg-light-surface-container-lowest border border-light-outline-variant focus-within:border-light-primary transition-colors"
             >
               <input
                 id="search-input-pc"
@@ -929,7 +952,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                 value={searchQuery}
                 onChange={(e) => onSearchChange(e.target.value)}
                 aria-label="Rechercher un carnet ou une note"
-                placeholder="Rechercher un carnet, une note..."
+                placeholder="Rechercher..."
                 className="flex-1 bg-transparent border-0 p-0 font-body text-body-md text-light-on-surface placeholder:text-light-outline focus:outline-none focus:ring-0"
               />
               {searchQuery ? (
@@ -937,59 +960,200 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                   type="button"
                   onClick={() => onSearchChange('')}
                   aria-label="Effacer la recherche"
-                  className="inline-flex items-center justify-center w-9 h-9 rounded-full text-light-on-surface-variant hover:bg-light-surface-container transition-colors"
+                  className="inline-flex items-center justify-center w-7 h-7 rounded-full text-light-on-surface-variant hover:bg-light-surface-container transition-colors"
                 >
-                  <span className="material-symbols-outlined text-[18px]">close</span>
+                  <span className="material-symbols-outlined text-[16px]">close</span>
                 </button>
               ) : (
                 <button
                   type="submit"
                   aria-label="Lancer la recherche"
-                  className="inline-flex items-center justify-center w-9 h-9 rounded-full text-light-on-surface-variant hover:bg-light-surface-container transition-colors"
+                  className="inline-flex items-center justify-center w-7 h-7 rounded-full text-light-on-surface-variant hover:bg-light-surface-container transition-colors"
                 >
-                  <span className="material-symbols-outlined text-[20px]">search</span>
+                  <span className="material-symbols-outlined text-[18px]">search</span>
                 </button>
               )}
             </form>
+
+            {/* Discreet Shelf Options Menu (Always accessible even when shelf-only idle) */}
+            <div ref={headerToolsRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setShowHeaderTools((v) => !v)}
+                aria-expanded={showHeaderTools}
+                aria-label="Réglages de l'étagère et sauvegarde"
+                title="Fond du mur, mini-étagère, sauvegarde"
+                className={`inline-flex items-center justify-center w-9 h-9 rounded-full border transition-colors shrink-0 ${
+                  showHeaderTools
+                    ? 'bg-light-primary text-light-on-primary border-light-primary'
+                    : 'bg-light-surface-container-low text-light-on-surface-variant border-light-outline-variant hover:border-light-primary hover:text-light-primary'
+                }`}
+              >
+                <span className="material-symbols-outlined text-[18px]">tune</span>
+              </button>
+
+              {showHeaderTools && (
+                <div className="absolute right-0 top-11 z-50 w-72 rounded-xl bg-light-surface-container-lowest border border-light-outline-variant shadow-xl p-3 flex flex-col gap-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="font-headline text-title-sm text-light-on-surface">
+                      Options de l&apos;étagère
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowHeaderTools(false)}
+                      aria-label="Fermer"
+                      className="w-6 h-6 rounded-full inline-flex items-center justify-center text-light-on-surface-variant hover:bg-light-surface-container"
+                    >
+                      <span className="material-symbols-outlined text-[15px]">close</span>
+                    </button>
+                  </div>
+
+                  <div className="flex flex-col gap-1.5">
+                    <span className="font-label text-label-sm text-light-on-surface-variant">
+                      Fond du mur
+                    </span>
+                    <div className="grid grid-cols-7 gap-1.5">
+                      {WALL_PRESETS.map((preset) => {
+                        const selected =
+                          wallStyle.mode === 'preset' &&
+                          wallStyle.presetId === preset.id;
+                        return (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            onClick={() =>
+                              updateWallStyle({ mode: 'preset', presetId: preset.id })
+                            }
+                            title={preset.label}
+                            aria-label={preset.label}
+                            style={{ backgroundColor: preset.swatch }}
+                            className={`w-7 h-7 rounded-full border border-light-outline-variant transition-transform ${
+                              selected
+                                ? 'ring-2 ring-light-primary ring-offset-1 scale-105'
+                                : 'hover:scale-105'
+                            }`}
+                          />
+                        );
+                      })}
+                    </div>
+                    <div className="flex items-center justify-between gap-2 pt-1">
+                      <label className="inline-flex items-center gap-1.5 font-label text-label-sm text-light-on-surface cursor-pointer">
+                        <input
+                          type="color"
+                          value={wallStyle.customColor || '#FFF1ED'}
+                          onChange={(e) =>
+                            updateWallStyle({
+                              mode: 'custom-color',
+                              presetId: wallStyle.presetId,
+                              customColor: e.target.value,
+                            })
+                          }
+                          className="w-6 h-6 rounded border border-light-outline-variant cursor-pointer bg-transparent p-0"
+                        />
+                        <span>Couleur</span>
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => wallFileInputRef.current?.click()}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-light-surface-container text-light-on-surface hover:bg-light-surface-container-high font-label text-label-sm"
+                      >
+                        <span className="material-symbols-outlined text-[15px] text-light-primary">
+                          add_photo_alternate
+                        </span>
+                        <span>Photo...</span>
+                      </button>
+                    </div>
+                    {wallStyle.mode === 'photo' && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateWallStyle({ mode: 'preset', presetId: 'warm-paper' })
+                        }
+                        className="w-full py-1 rounded-full border border-light-outline-variant text-light-error hover:bg-light-surface-container font-label text-xs"
+                      >
+                        Retirer la photo de fond
+                      </button>
+                    )}
+                    {wallError && (
+                      <p className="font-body text-xs text-light-error">{wallError}</p>
+                    )}
+                  </div>
+
+                  <div className="h-px bg-light-outline-variant/60" />
+
+                  <div className="flex flex-col gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowHeaderTools(false);
+                        toggleMiniShelfMode();
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-lg hover:bg-light-surface-container flex items-center gap-2 font-label text-label-sm text-light-on-surface text-left"
+                    >
+                      <span className="material-symbols-outlined text-[17px]">
+                        vertical_align_top
+                      </span>
+                      <span>Passer en mini-étagère</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowHeaderTools(false);
+                        onOpenBackupModal();
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-lg hover:bg-light-surface-container flex items-center gap-2 font-label text-label-sm text-light-on-surface text-left"
+                    >
+                      <span className="material-symbols-outlined text-[17px] text-light-tertiary">
+                        save
+                      </span>
+                      <span>Sauvegarde et export</span>
+                    </button>
+                    <div className="pt-1">
+                      <PWAInstallButton variant="inline" />
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
 
             {/* Desktop primary CTA */}
             <button
               type="button"
               onClick={onOpenNewModal}
-              className="hidden sm:inline-flex items-center justify-center gap-2 min-h-[44px] px-5 py-2.5 rounded-full bg-light-primary text-light-on-primary shadow-sm hover:bg-light-primary-container active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-light-primary transition-all shrink-0"
+              className="hidden sm:inline-flex items-center justify-center gap-1.5 min-h-[36px] px-3.5 py-1.5 rounded-full bg-light-primary text-light-on-primary shadow-xs hover:bg-light-primary-container active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-light-primary transition-all shrink-0"
             >
-              <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
                 add
               </span>
-              <span className="font-label text-label-lg whitespace-nowrap">Nouveau carnet</span>
+              <span className="font-label text-label-sm whitespace-nowrap">Nouveau carnet</span>
             </button>
           </div>
         </div>
       </header>
 
       {/* Main Workspace */}
-      <main className="flex-1 px-4 sm:px-page-margin py-5 sm:py-6">
-        <div className="max-w-6xl mx-auto flex flex-col gap-6 sm:gap-7">
+      <main className="flex-1 px-3 sm:px-6 py-3 sm:py-4">
+        <div className="max-w-6xl mx-auto flex flex-col gap-3.5 sm:gap-4">
           {/* Filter Row (Dynamic Shelves + Add Shelf) */}
           <nav
             aria-label="Filtrer les étagères"
-            className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-4"
+            className="flex flex-wrap items-center justify-between gap-2"
           >
-            <div className="flex items-center gap-2 sm:gap-2.5 overflow-x-auto pb-1 sm:pb-0 sm:flex-wrap min-w-0 max-w-full">
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 sm:pb-0 sm:flex-wrap min-w-0 max-w-full">
               <button
                 type="button"
                 aria-pressed={activeFilter === 'all'}
                 onClick={() => onSelectFilter('all')}
-                className={`inline-flex items-center shrink-0 min-h-[36px] sm:min-h-[40px] px-3.5 sm:px-4 py-1.5 sm:py-2 rounded-full transition-colors whitespace-nowrap ${
+                className={`inline-flex items-center shrink-0 min-h-[30px] sm:min-h-[32px] px-2.5 sm:px-3 py-1 rounded-full transition-colors whitespace-nowrap ${
                   activeFilter === 'all'
                     ? 'bg-light-inverse-surface text-light-inverse-on-surface'
                     : 'bg-light-surface-container-low text-light-on-surface-variant border border-light-outline-variant hover:bg-light-surface-container-high'
                 }`}
               >
-                <span className="font-label text-label-sm sm:text-label-lg sm:hidden">
+                <span className="font-label text-label-sm sm:hidden">
                   Tout
                 </span>
-                <span className="font-label text-label-lg hidden sm:inline">
+                <span className="font-label text-label-sm hidden sm:inline">
                   Toutes les étagères
                 </span>
               </button>
@@ -999,7 +1163,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                 return (
                   <div
                     key={cat}
-                    className={`inline-flex items-center shrink-0 min-h-[36px] sm:min-h-[40px] rounded-full transition-colors whitespace-nowrap ${
+                    className={`inline-flex items-center shrink-0 min-h-[30px] sm:min-h-[32px] rounded-full transition-colors whitespace-nowrap ${
                       isSelected
                         ? 'bg-light-inverse-surface text-light-inverse-on-surface'
                         : 'bg-light-surface-container-low text-light-on-surface-variant border border-light-outline-variant hover:bg-light-surface-container-high'
@@ -1009,7 +1173,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                       type="button"
                       aria-pressed={isSelected}
                       onClick={() => onSelectFilter(cat)}
-                      className="pl-3.5 sm:pl-4 pr-1.5 py-1.5 sm:py-2 font-label text-label-sm sm:text-label-lg"
+                      className="pl-2.5 sm:pl-3 pr-1 py-1 font-label text-label-sm"
                     >
                       {cat}
                     </button>
@@ -1021,9 +1185,9 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                       }}
                       aria-label={`Supprimer l'étagère ${cat}`}
                       title={`Supprimer l'étagère ${cat}`}
-                      className="mr-1.5 w-6 h-6 rounded-full inline-flex items-center justify-center hover:bg-black/15"
+                      className="mr-1 w-5 h-5 rounded-full inline-flex items-center justify-center hover:bg-black/15"
                     >
-                      <span className="material-symbols-outlined text-[14px]">
+                      <span className="material-symbols-outlined text-[13px]">
                         close
                       </span>
                     </button>
@@ -1034,7 +1198,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
               {addingShelf ? (
                 <form
                   onSubmit={handleCreateShelf}
-                  className="inline-flex items-center gap-1.5 shrink-0"
+                  className="inline-flex items-center gap-1 shrink-0"
                 >
                   <input
                     type="text"
@@ -1045,11 +1209,11 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                       if (!newShelfName.trim()) setAddingShelf(false);
                     }}
                     placeholder="Nom d'étagère..."
-                    className="h-9 sm:h-10 w-36 px-3.5 rounded-full bg-light-surface-container-lowest border border-light-primary font-body text-body-md text-light-on-surface focus:outline-none"
+                    className="h-8 w-32 px-3 rounded-full bg-light-surface-container-lowest border border-light-primary font-body text-body-md text-light-on-surface focus:outline-none"
                   />
                   <button
                     type="submit"
-                    className="h-9 sm:h-10 px-3.5 rounded-full bg-light-primary text-light-on-primary font-label text-label-sm"
+                    className="h-8 px-3 rounded-full bg-light-primary text-light-on-primary font-label text-label-sm"
                   >
                     Ajouter
                   </button>
@@ -1058,15 +1222,15 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setAddingShelf(true)}
-                  className="inline-flex items-center gap-1 shrink-0 min-h-[36px] sm:min-h-[40px] px-3.5 py-1.5 rounded-full border border-dashed border-light-outline-variant text-light-on-surface-variant hover:border-light-primary hover:text-light-primary transition-colors font-label text-label-sm whitespace-nowrap"
+                  className="inline-flex items-center gap-0.5 shrink-0 min-h-[30px] sm:min-h-[32px] px-2.5 py-1 rounded-full border border-dashed border-light-outline-variant text-light-on-surface-variant hover:border-light-primary hover:text-light-primary transition-colors font-label text-label-sm whitespace-nowrap"
                 >
-                  <span className="material-symbols-outlined text-[16px]">add</span>
+                  <span className="material-symbols-outlined text-[15px]">add</span>
                   <span>Étagère</span>
                 </button>
               )}
             </div>
 
-            <span className="hidden sm:inline-flex items-center gap-1.5 font-mono text-mono-sm text-light-on-surface-variant tabular-nums shrink-0">
+            <span className="hidden sm:inline-flex items-center gap-1.5 font-mono text-[11px] text-light-on-surface-variant tabular-nums shrink-0">
               <span>
                 {filteredNotebooks.length}{' '}
                 {filteredNotebooks.length > 1 ? 'carnets' : 'carnet'}
@@ -1076,38 +1240,38 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
             </span>
           </nav>
 
-          {/* Compact Useful-Width / Resizable Shelf + Side Principales Commandes Panel */}
-          <div className="flex flex-wrap items-end gap-4 sm:gap-6">
-            {/* Mobile Portrait Shelf Header & Resize Handles */}
+          {/* Compact Useful-Width / Resizable Shelf + Contextual Principales Commandes Panel */}
+          <div className="flex flex-wrap items-end gap-3 sm:gap-5">
+            {/* Mobile Portrait Shelf Header & Discreet Resize Controls */}
             <div className="w-full flex items-center justify-between gap-2 px-0.5 sm:hidden">
               <div className="flex items-baseline gap-2 min-w-0">
-                <h2 id="shelf-pc-title" className="font-headline text-title-lg text-light-on-surface truncate">
+                <h2 id="shelf-pc-title" className="font-headline text-title-md text-light-on-surface truncate">
                   Mon étagère
                 </h2>
-                <span className="font-mono text-mono-sm text-light-on-surface-variant tabular-nums shrink-0">
+                <span className="font-mono text-[11px] text-light-on-surface-variant tabular-nums shrink-0">
                   {filteredNotebooks.length}{' '}
                   {filteredNotebooks.length > 1 ? 'carnets' : 'carnet'}
                 </span>
               </div>
 
-              <div className="flex items-center gap-1 shrink-0">
+              <div className="flex items-center gap-1 shrink-0 opacity-75">
                 <button
                   type="button"
                   onClick={() => adjustShelfWidth(-48)}
                   aria-label="Rétrécir l'étagère"
                   title="Rétrécir l'étagère"
-                  className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-light-surface-container-low border border-light-outline-variant text-light-on-surface active:scale-95 hover:border-light-primary"
+                  className="inline-flex items-center justify-center w-6 h-6 rounded-full border border-light-outline-variant/80 text-light-on-surface-variant active:scale-95 hover:border-light-primary hover:text-light-primary"
                 >
-                  <span className="material-symbols-outlined text-[17px]">remove</span>
+                  <span className="material-symbols-outlined text-[14px]">remove</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => adjustShelfWidth(48)}
                   aria-label="Agrandir l'étagère"
                   title="Agrandir l'étagère"
-                  className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-light-surface-container-low border border-light-outline-variant text-light-on-surface active:scale-95 hover:border-light-primary"
+                  className="inline-flex items-center justify-center w-6 h-6 rounded-full border border-light-outline-variant/80 text-light-on-surface-variant active:scale-95 hover:border-light-primary hover:text-light-primary"
                 >
-                  <span className="material-symbols-outlined text-[17px]">add</span>
+                  <span className="material-symbols-outlined text-[14px]">add</span>
                 </button>
                 {customShelfWidth !== null && (
                   <button
@@ -1115,9 +1279,8 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                     onClick={resetShelfWidth}
                     aria-label="Largeur automatique"
                     title="Revenir à la largeur automatique"
-                    className="inline-flex items-center gap-0.5 h-8 px-2.5 rounded-full bg-light-surface-container-lowest border border-light-outline-variant text-light-primary font-label text-xs"
+                    className="inline-flex items-center gap-0.5 h-6 px-2 rounded-full border border-light-outline-variant/80 text-light-primary font-label text-[11px]"
                   >
-                    <span className="material-symbols-outlined text-[14px]">fit_screen</span>
                     <span>Auto</span>
                   </button>
                 )}
@@ -1140,7 +1303,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
               <div className="relative">
                 <div
                   style={shelfWallCss}
-                  className="relative pt-6 sm:pt-8 px-2.5 sm:px-3.5 pr-6 rounded-t-lg sm:rounded-t-xl border-x border-t border-light-outline-variant overflow-x-auto transition-[background-color] duration-150"
+                  className="relative pt-5 sm:pt-7 px-2.5 sm:px-3 pr-3.5 rounded-t-lg sm:rounded-t-xl border-x border-t border-light-outline-variant overflow-x-auto transition-[background-color] duration-150"
                 >
                   <div className="flex items-end justify-start gap-[2px] sm:gap-[3px] pb-0.5 min-w-max">
                     {filteredNotebooks.map((nb, idx) =>
@@ -1170,7 +1333,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                       type="button"
                       onClick={resetShelfWidth}
                       title="Revenir à la largeur automatique des carnets"
-                      className="hidden sm:inline-flex absolute top-2 right-6 z-20 items-center gap-1 px-2 py-0.5 rounded-full bg-light-surface-container-lowest/90 border border-light-outline-variant text-light-on-surface font-label text-[11px] hover:border-light-primary shadow-xs"
+                      className="hidden sm:inline-flex absolute top-2 right-4 z-20 items-center gap-1 px-2 py-0.5 rounded-full bg-light-surface-container-lowest/90 border border-light-outline-variant text-light-on-surface font-label text-[11px] hover:border-light-primary shadow-xs"
                     >
                       <span className="material-symbols-outlined text-[13px]">fit_screen</span>
                       <span>Auto</span>
@@ -1178,32 +1341,29 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                   )}
                 </div>
 
-                {/* Right-edge Horizontal Resize Handle (visible on mobile & desktop) */}
+                {/* Discreet Right-Edge Horizontal Resize Handle */}
                 <div
                   onPointerDown={handleShelfResizePointerDown}
                   style={{ touchAction: 'none' }}
-                  title="Glisser horizontalement pour élargir ou réduire l'étagère"
+                  title="Glisser pour élargir ou réduire l'étagère"
                   aria-label="Agrandir ou réduire la largeur de l'étagère"
-                  className={`flex absolute top-2 bottom-2 -right-2.5 z-20 w-6 sm:w-5 items-center justify-center rounded-full cursor-ew-resize select-none transition-colors ${
+                  className={`flex absolute inset-y-0 my-auto -right-1 z-20 h-10 w-1.5 rounded-full cursor-ew-resize select-none transition-all after:content-[''] after:absolute after:-inset-x-3 after:-inset-y-4 ${
                     isResizingShelf
-                      ? 'bg-light-primary text-light-on-primary shadow-md'
-                      : 'bg-light-surface-container-lowest/95 border border-light-outline-variant text-light-on-surface-variant hover:border-light-primary hover:text-light-primary shadow-xs'
+                      ? 'w-2 bg-light-primary opacity-100 shadow-sm'
+                      : 'bg-light-outline-variant/75 opacity-45 hover:opacity-100 hover:w-2 hover:bg-light-primary'
                   }`}
-                >
-                  <span className="material-symbols-outlined text-[15px]">
-                    drag_indicator
-                  </span>
-                </div>
+                />
               </div>
 
               {/* Solid Oak Shelf Plank matched to shelf width */}
               <div className="relative -mt-2">
-                <div className="h-3.5 sm:h-4 oak-plank-top rounded-t-sm border-t border-white/30" />
-                <div className="h-2.5 sm:h-3 oak-plank-edge rounded-b-md shelf-shadow" />
+                <div className="h-3 sm:h-3.5 oak-plank-top rounded-t-sm border-t border-white/30" />
+                <div className="h-2 sm:h-2.5 oak-plank-edge rounded-b-md shelf-shadow" />
               </div>
             </section>
 
-            {/* Side / Floating Panel: Principales commandes */}
+            {/* Side / Floating Panel: Principales commandes (visible only when a notebook is open) */}
+            {activeNotebook && (
             <aside
               ref={commandsPanel.panelRef as React.RefObject<HTMLElement>}
               aria-label="Principales commandes"
@@ -1218,7 +1378,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                     }
                   : undefined
               }
-              className={`rounded-xl bg-light-surface-container-low border p-4 sm:p-5 flex flex-col justify-between gap-3.5 ${
+              className={`rounded-xl bg-light-surface-container-low border p-3 sm:p-3.5 flex flex-col justify-between gap-2.5 ${
                 commandsPanel.position
                   ? 'border-light-primary/60 shadow-2xl'
                   : 'flex-1 min-w-[260px] border-light-outline-variant shadow-xs'
@@ -1279,13 +1439,13 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
               </div>
 
               {/* Primary Workspace Actions */}
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
                   onClick={onOpenNewModal}
-                  className="inline-flex items-center gap-1.5 min-h-[40px] px-4 py-2 rounded-full bg-light-primary text-light-on-primary hover:bg-light-primary-container font-label text-label-lg transition-colors whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1 min-h-[32px] px-3 py-1 rounded-full bg-light-primary text-light-on-primary hover:bg-light-primary-container font-label text-label-sm transition-colors whitespace-nowrap shrink-0"
                 >
-                  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
                     add
                   </span>
                   <span>Nouveau carnet</span>
@@ -1302,10 +1462,10 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                           activePage?.id
                         )
                       }
-                      className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-full bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant hover:border-light-primary font-label text-label-lg transition-colors whitespace-nowrap shrink-0"
+                      className="inline-flex items-center gap-1 min-h-[32px] px-2.5 py-1 rounded-full bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant hover:border-light-primary font-label text-label-sm transition-colors whitespace-nowrap shrink-0"
                     >
                       <span
-                        className="material-symbols-outlined text-[18px] text-light-primary"
+                        className="material-symbols-outlined text-[16px] text-light-primary"
                         aria-hidden="true"
                       >
                         edit_note
@@ -1319,10 +1479,10 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                         onClick={() =>
                           onOpenNotebook(activeNotebook.id, 'document', activePage.id)
                         }
-                        className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-full bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant hover:border-light-primary font-label text-label-lg transition-colors whitespace-nowrap shrink-0"
+                        className="inline-flex items-center gap-1 min-h-[32px] px-2.5 py-1 rounded-full bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant hover:border-light-primary font-label text-label-sm transition-colors whitespace-nowrap shrink-0"
                       >
                         <span
-                          className="material-symbols-outlined text-[17px] text-light-primary"
+                          className="material-symbols-outlined text-[16px] text-light-primary"
                           aria-hidden="true"
                         >
                           article
@@ -1334,10 +1494,10 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                     <button
                       type="button"
                       onClick={() => onOpenNotebook(activeNotebook.id, 'canvas')}
-                      className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-full bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant hover:border-light-primary font-label text-label-lg transition-colors whitespace-nowrap shrink-0"
+                      className="inline-flex items-center gap-1 min-h-[32px] px-2.5 py-1 rounded-full bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant hover:border-light-primary font-label text-label-sm transition-colors whitespace-nowrap shrink-0"
                     >
                       <span
-                        className="material-symbols-outlined text-[17px] text-light-tertiary"
+                        className="material-symbols-outlined text-[16px] text-light-tertiary"
                         aria-hidden="true"
                       >
                         dashboard
@@ -1349,9 +1509,9 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                       type="button"
                       onClick={() => onAddPage(activeNotebook.id)}
                       title="Créer une nouvelle feuille vierge dans ce carnet"
-                      className="inline-flex items-center gap-1 min-h-[40px] px-3.5 py-2 rounded-full bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant hover:border-light-primary font-label text-label-sm transition-colors whitespace-nowrap shrink-0"
+                      className="inline-flex items-center gap-1 min-h-[32px] px-2.5 py-1 rounded-full bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant hover:border-light-primary font-label text-label-sm transition-colors whitespace-nowrap shrink-0"
                     >
-                      <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+                      <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
                         note_add
                       </span>
                       <span>+ Page</span>
@@ -1361,8 +1521,8 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
               </div>
 
               {/* Shelf & App Utilities */}
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-light-outline-variant/70">
-                <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-1.5 pt-2 border-t border-light-outline-variant/70">
+                <div className="flex flex-wrap items-center gap-1.5">
                   {/* Wall Background Customization Popover */}
                   <div ref={wallPopoverRef} className="relative">
                     <button
@@ -1370,25 +1530,17 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                       onClick={() => setShowWallPopover((v) => !v)}
                       aria-expanded={showWallPopover}
                       title="Personnaliser la couleur ou la photo du mur derrière l'étagère"
-                      className={`inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-full border font-label text-label-sm transition-colors whitespace-nowrap shrink-0 ${
+                      className={`inline-flex items-center gap-1 min-h-[30px] px-2.5 py-1 rounded-full border font-label text-label-sm transition-colors whitespace-nowrap shrink-0 ${
                         showWallPopover
                           ? 'bg-light-primary text-light-on-primary border-light-primary'
                           : 'bg-light-surface-container-lowest text-light-on-surface border-light-outline-variant hover:border-light-primary hover:text-light-primary'
                       }`}
                     >
-                      <span className="material-symbols-outlined text-[16px]">
+                      <span className="material-symbols-outlined text-[15px]">
                         wallpaper
                       </span>
                       <span>Fond du mur</span>
                     </button>
-
-                    <input
-                      ref={wallFileInputRef}
-                      type="file"
-                      accept="image/*"
-                      onChange={handleWallPhotoChange}
-                      className="hidden"
-                    />
 
                     {showWallPopover && (
                       <div className="absolute left-0 bottom-11 z-50 w-72 rounded-xl bg-light-surface-container-lowest border border-light-outline-variant shadow-xl p-3.5 flex flex-col gap-3">
@@ -1485,9 +1637,9 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                     type="button"
                     onClick={toggleMiniShelfMode}
                     title="Réduire en étagère compacte en haut de l'écran"
-                    className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-full bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant hover:border-light-primary hover:text-light-primary font-label text-label-sm transition-colors whitespace-nowrap shrink-0"
+                    className="inline-flex items-center gap-1 min-h-[30px] px-2.5 py-1 rounded-full bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant hover:border-light-primary hover:text-light-primary font-label text-label-sm transition-colors whitespace-nowrap shrink-0"
                   >
-                    <span className="material-symbols-outlined text-[16px]">
+                    <span className="material-symbols-outlined text-[15px]">
                       vertical_align_top
                     </span>
                     <span>Mini-étagère</span>
@@ -1496,9 +1648,9 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                   <button
                     type="button"
                     onClick={onOpenBackupModal}
-                    className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-full bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant hover:border-light-primary hover:text-light-primary font-label text-label-sm transition-colors whitespace-nowrap shrink-0"
+                    className="inline-flex items-center gap-1 min-h-[30px] px-2.5 py-1 rounded-full bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant hover:border-light-primary hover:text-light-primary font-label text-label-sm transition-colors whitespace-nowrap shrink-0"
                   >
-                    <span className="material-symbols-outlined text-[16px] text-light-tertiary">
+                    <span className="material-symbols-outlined text-[15px] text-light-tertiary">
                       save
                     </span>
                     <span>Sauvegarde</span>
@@ -1507,50 +1659,35 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                   <PWAInstallButton variant="inline" />
                 </div>
 
-                <span className="font-mono text-mono-sm text-light-on-surface-variant hidden xl:inline">
-                  Glissez un carnet ou élargissez le bord droit
+                <span className="font-mono text-[11px] text-light-on-surface-variant hidden xl:inline">
+                  Glissez un carnet ou le bord droit
                 </span>
               </div>
             </aside>
+            )}
           </div>
 
-          {/* Empty or Tucked-Away State */}
+          {/* Shelf-only Idle State when notebooks exist & none open -> show nothing below shelf! */}
           {!activeNotebook ? (
-            filteredNotebooks.length > 0 ? (
-              <section className="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant px-6 py-7 flex flex-col sm:flex-row items-center justify-between gap-4">
-                <div className="flex items-center gap-3 text-center sm:text-left">
-                  <span className="material-symbols-outlined text-[28px] text-light-primary shrink-0">
-                    shelves
-                  </span>
-                  <div className="flex flex-col gap-0.5">
-                    <h2 className="font-headline text-title-lg text-light-on-surface">
-                      Carnet rangé sur l&apos;étagère
-                    </h2>
-                    <p className="font-body text-body-md text-light-on-surface-variant">
-                      Touchez ou cliquez sur un carnet ci-dessus pour le sortir et afficher ses fiches.
-                    </p>
-                  </div>
-                </div>
-              </section>
-            ) : (
-              <section className="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant p-10 flex flex-col items-center text-center gap-4">
-                <span className="material-symbols-outlined text-[36px] text-light-outline">
+            filteredNotebooks.length === 0 ? (
+              <section className="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant p-7 flex flex-col items-center text-center gap-3">
+                <span className="material-symbols-outlined text-[32px] text-light-outline">
                   menu_book
                 </span>
                 <div className="flex flex-col gap-1">
-                  <h2 className="font-headline text-headline-md text-light-on-surface">
+                  <h2 className="font-headline text-title-lg text-light-on-surface">
                     Aucun carnet sur cette étagère
                   </h2>
                   <p className="font-body text-body-md text-light-on-surface-variant">
                     Posez un nouveau carnet ici ou revenez à toutes les étagères.
                   </p>
                 </div>
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-2.5">
                   {searchQuery && (
                     <button
                       type="button"
                       onClick={() => onSearchChange('')}
-                      className="min-h-[44px] px-5 py-2.5 rounded-full bg-light-surface-container-high text-light-on-surface border border-light-outline-variant hover:bg-light-surface-variant font-label text-label-lg transition-colors"
+                      className="min-h-[36px] px-4 py-1.5 rounded-full bg-light-surface-container-high text-light-on-surface border border-light-outline-variant hover:bg-light-surface-variant font-label text-label-sm transition-colors"
                     >
                       Effacer la recherche
                     </button>
@@ -1558,19 +1695,19 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                   <button
                     type="button"
                     onClick={onOpenNewModal}
-                    className="min-h-[44px] px-5 py-2.5 rounded-full bg-light-primary text-light-on-primary hover:bg-light-primary-container font-label text-label-lg transition-colors"
+                    className="min-h-[36px] px-4 py-1.5 rounded-full bg-light-primary text-light-on-primary hover:bg-light-primary-container font-label text-label-sm transition-colors"
                   >
                     Créer un carnet
                   </button>
                 </div>
               </section>
-            )
+            ) : null
           ) : (
             <>
               {/* Desktop Split Master-Detail */}
               <section
                 aria-label="Aperçu du carnet sélectionné"
-                className="hidden lg:grid grid-cols-12 gap-6 items-start pt-2"
+                className="hidden lg:grid grid-cols-12 gap-5 items-start pt-1"
               >
                 {/* Left 5 Cols: Pages List */}
                 <div className="col-span-5 flex flex-col gap-3">
@@ -1745,7 +1882,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                 {/* Right 7 Cols: Live Dotted-Paper Sheet Preview */}
                 {activePage ? (
                   <article
-                    className={`col-span-7 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant shadow-sm p-8 flex flex-col gap-5 ${
+                    className={`col-span-7 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant shadow-sm p-5 sm:p-6 flex flex-col gap-3.5 ${
                       activePage.paperType === 'dotted'
                         ? 'dot-paper'
                         : activePage.paperType === 'lined'
@@ -1753,13 +1890,13 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                           : ''
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-3 border-b border-light-outline-variant pb-4">
-                      <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex items-center justify-between gap-2 border-b border-light-outline-variant pb-3">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         {activePage.tags.length > 0 ? (
                           activePage.tags.map((tag) => (
                             <span
                               key={tag}
-                              className="px-3 py-1 rounded-full bg-light-surface-container text-light-on-surface font-label text-label-sm"
+                              className="px-2.5 py-0.5 rounded-full bg-light-surface-container text-light-on-surface font-label text-label-sm"
                             >
                               #{tag}
                             </span>
@@ -1770,17 +1907,17 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                           </span>
                         )}
                       </div>
-                      <div className="flex items-center gap-2 shrink-0">
+                      <div className="flex items-center gap-1.5 shrink-0">
                         <button
                           type="button"
                           onClick={() =>
                             onOpenNotebook(activeNotebook.id, 'document', activePage.id)
                           }
                           title="Ouvrir cette fiche en traitement de texte (Courrier)"
-                          className="inline-flex items-center gap-1 min-h-[40px] px-3.5 py-2 rounded-full bg-light-surface-container-low text-light-on-surface border border-light-outline-variant hover:border-light-primary font-label text-label-lg transition-colors whitespace-nowrap"
+                          className="inline-flex items-center gap-1 min-h-[34px] px-3 py-1 rounded-full bg-light-surface-container-low text-light-on-surface border border-light-outline-variant hover:border-light-primary font-label text-label-sm transition-colors whitespace-nowrap"
                         >
                           <span
-                            className="material-symbols-outlined text-[16px] text-light-primary"
+                            className="material-symbols-outlined text-[15px] text-light-primary"
                             aria-hidden="true"
                           >
                             article
@@ -1792,7 +1929,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                           onClick={() =>
                             onOpenNotebook(activeNotebook.id, 'canvas')
                           }
-                          className="inline-flex items-center min-h-[40px] px-4 py-2 rounded-full bg-light-surface-container-high text-light-on-surface border border-light-outline-variant hover:bg-light-surface-variant font-label text-label-lg transition-colors whitespace-nowrap"
+                          className="inline-flex items-center min-h-[34px] px-3 py-1 rounded-full bg-light-surface-container-high text-light-on-surface border border-light-outline-variant hover:bg-light-surface-variant font-label text-label-sm transition-colors whitespace-nowrap"
                         >
                           Tableau libre
                         </button>
@@ -1801,11 +1938,11 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                           onClick={() =>
                             onOpenNotebook(activeNotebook.id, 'page', activePage.id)
                           }
-                          className="inline-flex items-center gap-1.5 min-h-[40px] px-4 py-2 rounded-full bg-light-primary text-light-on-primary hover:bg-light-primary-container font-label text-label-lg transition-colors whitespace-nowrap"
+                          className="inline-flex items-center gap-1 min-h-[34px] px-3.5 py-1 rounded-full bg-light-primary text-light-on-primary hover:bg-light-primary-container font-label text-label-sm transition-colors whitespace-nowrap"
                         >
                           <span>Éditer</span>
                           <span
-                            className="material-symbols-outlined text-[16px]"
+                            className="material-symbols-outlined text-[15px]"
                             aria-hidden="true"
                           >
                             arrow_forward
@@ -1949,14 +2086,14 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                       {activeNotebook.updatedAtLabel}
                     </p>
                   </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
+                  <div className="flex items-center gap-1 shrink-0">
                     <button
                       type="button"
                       onClick={() => setConfirmDeleteNotebookId(activeNotebook.id)}
                       aria-label="Supprimer le carnet"
-                      className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-light-surface-container-high text-light-on-surface-variant border border-light-outline-variant hover:text-light-error"
+                      className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-light-surface-container-high text-light-on-surface-variant border border-light-outline-variant hover:text-light-error"
                     >
-                      <span className="material-symbols-outlined text-[18px]">
+                      <span className="material-symbols-outlined text-[17px]">
                         delete
                       </span>
                     </button>
@@ -1964,9 +2101,9 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                       type="button"
                       onClick={() => onAddPage(activeNotebook.id)}
                       aria-label="Nouvelle page vierge"
-                      className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-light-surface-container-high text-light-on-surface border border-light-outline-variant"
+                      className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-light-surface-container-high text-light-on-surface border border-light-outline-variant"
                     >
-                      <span className="material-symbols-outlined text-[18px]">
+                      <span className="material-symbols-outlined text-[17px]">
                         note_add
                       </span>
                     </button>
@@ -1974,9 +2111,9 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                       type="button"
                       onClick={() => onOpenNotebook(activeNotebook.id, 'canvas')}
                       aria-label="Ouvrir le tableau libre"
-                      className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-light-surface-container-high text-light-on-surface border border-light-outline-variant"
+                      className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-light-surface-container-high text-light-on-surface border border-light-outline-variant"
                     >
-                      <span className="material-symbols-outlined text-[18px]">
+                      <span className="material-symbols-outlined text-[17px]">
                         dashboard
                       </span>
                     </button>
@@ -1989,11 +2126,11 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                           activeNotebook.activePageId
                         )
                       }
-                      className="inline-flex items-center justify-center gap-1 min-h-[40px] px-4 py-2 rounded-full bg-light-primary text-light-on-primary font-label text-label-lg shrink-0"
+                      className="inline-flex items-center justify-center gap-1 min-h-[34px] px-3 py-1 rounded-full bg-light-primary text-light-on-primary font-label text-label-sm shrink-0"
                     >
                       <span>Ouvrir</span>
                       <span
-                        className="material-symbols-outlined text-[16px]"
+                        className="material-symbols-outlined text-[15px]"
                         aria-hidden="true"
                       >
                         arrow_forward
@@ -2003,20 +2140,20 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                 </div>
 
                 {visiblePages.length === 0 ? (
-                  <div className="p-5 rounded-lg bg-light-surface-container-lowest border border-dashed border-light-outline-variant flex items-center justify-between gap-3">
+                  <div className="p-4 rounded-lg bg-light-surface-container-lowest border border-dashed border-light-outline-variant flex items-center justify-between gap-2.5">
                     <span className="font-body text-body-md text-light-on-surface-variant">
                       Aucune fiche pour le moment.
                     </span>
                     <button
                       type="button"
                       onClick={() => onAddPage(activeNotebook.id)}
-                      className="min-h-[40px] px-4 py-2 rounded-full bg-light-primary text-light-on-primary font-label text-label-sm shrink-0"
+                      className="min-h-[34px] px-3 py-1 rounded-full bg-light-primary text-light-on-primary font-label text-label-sm shrink-0"
                     >
                       + Page vierge
                     </button>
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     {visiblePages.map((page) => (
                       <div
                         key={page.id}
@@ -2027,7 +2164,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                           onClick={() =>
                             onOpenNotebook(activeNotebook.id, 'page', page.id)
                           }
-                          className="text-left p-4 pr-11 flex flex-col gap-2 w-full"
+                          className="text-left p-3 pr-9 flex flex-col gap-1 w-full"
                         >
                           <div className="flex items-center justify-between w-full">
                             <span

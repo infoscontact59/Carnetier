@@ -31,6 +31,7 @@ import {
   readActiveEditorFormats,
 } from '../utils/editorFormats';
 import { useMovablePanel } from '../hooks/useMovablePanel';
+import { useVoiceDictation, useVoiceReader } from '../utils/speech';
 
 interface NoteEditorViewProps {
   notebook: Notebook;
@@ -250,6 +251,70 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
       setActiveFormats(INITIAL_EDITOR_FORMATS);
     }
   }, [page, syncEditorDom]);
+
+  const voiceReader = useVoiceReader();
+
+  const insertDictatedText = useCallback(
+    (spoken: string) => {
+      const el = editorRef.current;
+      const clean = spoken.trim();
+      if (!el || !clean) return;
+      if (activeTool !== 'text') {
+        setActiveTool('text');
+      }
+      el.focus();
+      const sel = window.getSelection();
+      if (sel && sel.rangeCount > 0 && el.contains(sel.anchorNode)) {
+        const ok = document.execCommand('insertText', false, `${clean} `);
+        if (!ok) {
+          el.append(`${clean} `);
+        }
+      } else {
+        const existing = (el.innerText || '').trim();
+        el.append(`${existing ? ' ' : ''}${clean} `);
+      }
+      const html = el.innerHTML;
+      const plain = el.innerText || '';
+      onUpdatePage({
+        ...pageRef.current,
+        body: plain,
+        bodyHtml: html,
+      });
+    },
+    [activeTool, onUpdatePage]
+  );
+
+  const voiceDictation = useVoiceDictation(insertDictatedText, showToast);
+
+  useEffect(() => {
+    voiceReader.stop();
+    voiceDictation.stop();
+  }, [page.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const handleToggleVoiceRead = () => {
+    if (voiceReader.isSpeaking) {
+      voiceReader.stop();
+      return;
+    }
+    const contentText = htmlToPlainText(
+      editorRef.current?.innerHTML || page.bodyHtml || page.body || ''
+    );
+    const checklistText =
+      page.checklist.length > 0
+        ? page.checklist.map((c) => c.text).join('. ')
+        : '';
+    const fullText = [page.title, contentText, checklistText]
+      .filter((s) => s && s.trim())
+      .join('. ');
+    if (!fullText) {
+      showToast('Aucun texte à lire sur cette fiche.');
+      return;
+    }
+    const started = voiceReader.speak(fullText);
+    if (!started) {
+      showToast('Lecture vocale non disponible sur ce navigateur.');
+    }
+  };
 
   const commitPageChange = useCallback(
     (nextPage: NotePage, recordUndo = true) => {
@@ -938,16 +1003,16 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
     <div className="min-h-screen flex flex-col bg-light-surface-container text-light-on-surface">
       {/* Unified Sticky Editor Top Bar + Formatting Sub-Toolbar */}
       <div className="sticky top-0 z-30 no-print">
-      <header className="bg-light-surface border-b border-light-outline-variant px-4 sm:px-6 py-3">
-        <div className="max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-3 sm:gap-4">
-          <div className="flex items-center gap-3 min-w-0">
+      <header className="bg-light-surface border-b border-light-outline-variant px-3 sm:px-5 py-2">
+        <div className="max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-2 sm:gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
               onClick={onBackToShelf}
               aria-label="Retour à l'étagère"
-              className="inline-flex items-center justify-center w-11 h-11 rounded-full bg-light-surface-container-low text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container-high active:scale-95 transition-all shrink-0"
+              className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-surface-container-low text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container-high active:scale-95 transition-all shrink-0"
             >
-              <span className="material-symbols-outlined text-[20px]">arrow_back</span>
+              <span className="material-symbols-outlined text-[19px]">arrow_back</span>
             </button>
 
             <div className="flex flex-col min-w-0">
@@ -966,7 +1031,7 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
                     onChange={(e) => setNbTitleDraft(e.target.value)}
                     onBlur={commitNbRename}
                     aria-label="Nouveau nom du carnet"
-                    className="h-8 px-2.5 rounded bg-light-surface-container-lowest border border-light-primary font-headline text-title-md text-light-on-surface focus:outline-none w-44 sm:w-56"
+                    className="h-7 px-2 rounded bg-light-surface-container-lowest border border-light-primary font-headline text-title-md text-light-on-surface focus:outline-none w-44 sm:w-56"
                   />
                 </form>
               ) : (
@@ -974,7 +1039,7 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
                   <h1
                     onClick={() => setEditingNbTitle(true)}
                     title="Cliquer pour renommer ce carnet"
-                    className="font-headline text-title-lg text-light-on-surface truncate cursor-pointer hover:text-light-primary transition-colors"
+                    className="font-headline text-title-md text-light-on-surface truncate cursor-pointer hover:text-light-primary transition-colors"
                   >
                     {notebook.title}
                   </h1>
@@ -999,7 +1064,7 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
                 </div>
               )}
 
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1">
                 <button
                   type="button"
                   disabled={!prevPage}
@@ -1011,7 +1076,7 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
                     chevron_left
                   </span>
                 </button>
-                <span className="font-mono text-mono-sm text-light-on-surface-variant tabular-nums whitespace-nowrap">
+                <span className="font-mono text-[11px] text-light-on-surface-variant tabular-nums whitespace-nowrap">
                   Page {page.pageNumber} sur {notebook.pages.length}
                 </span>
                 <button
@@ -1040,7 +1105,7 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
 
           {/* Mode Switcher (Page vs Courrier vs Tableau libre) */}
           <div
-            className="inline-flex items-center p-1 rounded-full bg-light-surface-container-high border border-light-outline-variant overflow-x-auto max-w-full"
+            className="inline-flex items-center p-0.5 rounded-full bg-light-surface-container-high border border-light-outline-variant overflow-x-auto max-w-full"
             role="tablist"
             aria-label="Mode du carnet"
           >
@@ -1048,7 +1113,7 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
               type="button"
               role="tab"
               aria-selected="true"
-              className="min-h-[36px] px-3.5 sm:px-4 py-1.5 rounded-full bg-light-surface-container-lowest text-light-on-surface shadow-sm font-label text-label-lg whitespace-nowrap"
+              className="min-h-[30px] px-3 py-1 rounded-full bg-light-surface-container-lowest text-light-on-surface shadow-xs font-label text-label-sm whitespace-nowrap"
             >
               Page
             </button>
@@ -1058,9 +1123,9 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
               aria-selected="false"
               onClick={handleOpenDocumentMode}
               title="Transférer cette feuille dans le traitement de texte"
-              className="inline-flex items-center gap-1 min-h-[36px] px-3.5 sm:px-4 py-1.5 rounded-full text-light-on-surface-variant hover:text-light-on-surface font-label text-label-lg transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1 min-h-[30px] px-3 py-1 rounded-full text-light-on-surface-variant hover:text-light-on-surface font-label text-label-sm transition-colors whitespace-nowrap"
             >
-              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+              <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
                 article
               </span>
               <span>Courrier</span>
@@ -1070,25 +1135,75 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
               role="tab"
               aria-selected="false"
               onClick={() => onSwitchMode('canvas')}
-              className="inline-flex items-center min-h-[36px] px-3.5 sm:px-4 py-1.5 rounded-full text-light-on-surface-variant hover:text-light-on-surface font-label text-label-lg transition-colors whitespace-nowrap"
+              className="inline-flex items-center min-h-[30px] px-3 py-1 rounded-full text-light-on-surface-variant hover:text-light-on-surface font-label text-label-sm transition-colors whitespace-nowrap"
             >
               Tableau libre
             </button>
           </div>
 
-          {/* Contextual Actions */}
-          <div className="flex flex-wrap items-center gap-2">
+          {/* Contextual Actions (Tight & Aligned) */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {voiceReader.supported && (
+              <button
+                type="button"
+                onClick={handleToggleVoiceRead}
+                aria-pressed={voiceReader.isSpeaking}
+                title={
+                  voiceReader.isSpeaking
+                    ? 'Arrêter la lecture à voix haute'
+                    : 'Écouter cette fiche à voix haute'
+                }
+                className={`inline-flex items-center gap-1 min-h-[32px] px-2.5 py-1 rounded-full border transition-colors ${
+                  voiceReader.isSpeaking
+                    ? 'bg-light-primary text-light-on-primary border-light-primary'
+                    : 'bg-light-surface-container-low text-light-on-surface border-light-outline-variant hover:border-light-primary'
+                }`}
+              >
+                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                  {voiceReader.isSpeaking ? 'stop_circle' : 'volume_up'}
+                </span>
+                <span className="font-label text-label-sm whitespace-nowrap hidden md:inline">
+                  {voiceReader.isSpeaking ? 'Arrêter' : 'Lire'}
+                </span>
+              </button>
+            )}
+
+            {voiceDictation.supported && (
+              <button
+                type="button"
+                onClick={voiceDictation.toggle}
+                aria-pressed={voiceDictation.isListening}
+                title={
+                  voiceDictation.isListening
+                    ? 'Arrêter la dictée vocale'
+                    : 'Dicter au micro pour écrire automatiquement'
+                }
+                className={`inline-flex items-center gap-1 min-h-[32px] px-2.5 py-1 rounded-full border transition-colors ${
+                  voiceDictation.isListening
+                    ? 'bg-light-error text-light-on-error border-light-error animate-pulse'
+                    : 'bg-light-surface-container-low text-light-on-surface border-light-outline-variant hover:border-light-primary'
+                }`}
+              >
+                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                  {voiceDictation.isListening ? 'mic_off' : 'mic'}
+                </span>
+                <span className="font-label text-label-sm whitespace-nowrap hidden md:inline">
+                  {voiceDictation.isListening ? 'Écoute...' : 'Dicter'}
+                </span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={cycleSheetWidth}
               title="Agrandir ou ajuster la largeur de la feuille"
-              className={`inline-flex items-center gap-1.5 min-h-[40px] px-3 py-2 rounded-full border transition-colors ${
+              className={`inline-flex items-center gap-1 min-h-[32px] px-2.5 py-1 rounded-full border transition-colors ${
                 sheetWidth !== 'standard'
                   ? 'bg-light-primary text-light-on-primary border-light-primary'
                   : 'bg-light-surface-container-low text-light-on-surface border-light-outline-variant hover:bg-light-surface-container-high'
               }`}
             >
-              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
                 {sheetWidth === 'full' ? 'close_fullscreen' : 'open_in_full'}
               </span>
               <span className="font-label text-label-sm whitespace-nowrap">
@@ -1101,9 +1216,9 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
               onClick={() => adjustSheetHeight(240)}
               title="Agrandir la hauteur de la feuille (+240 px)"
               aria-label="Agrandir la hauteur de la feuille"
-              className="inline-flex items-center gap-1 min-h-[40px] px-3 py-2 rounded-full bg-light-surface-container-low text-light-on-surface border border-light-outline-variant hover:border-light-primary transition-colors"
+              className="inline-flex items-center gap-1 min-h-[32px] px-2.5 py-1 rounded-full bg-light-surface-container-low text-light-on-surface border border-light-outline-variant hover:border-light-primary transition-colors"
             >
-              <span className="material-symbols-outlined text-[18px] text-light-primary" aria-hidden="true">
+              <span className="material-symbols-outlined text-[16px] text-light-primary" aria-hidden="true">
                 height
               </span>
               <span className="font-label text-label-sm whitespace-nowrap">
@@ -1115,10 +1230,10 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
               type="button"
               onClick={cyclePaperType}
               title="Changer le style de papier"
-              className="inline-flex items-center gap-1.5 min-h-[40px] px-3 py-2 rounded-full bg-light-surface-container-low text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container-high transition-colors"
+              className="inline-flex items-center gap-1 min-h-[32px] px-2.5 py-1 rounded-full bg-light-surface-container-low text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container-high transition-colors"
             >
               <span
-                className="material-symbols-outlined text-[18px] text-light-tertiary"
+                className="material-symbols-outlined text-[16px] text-light-tertiary"
                 aria-hidden="true"
               >
                 {paperMeta.icon}
@@ -1133,9 +1248,9 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
               onClick={onDeletePage}
               title="Supprimer cette fiche"
               aria-label="Supprimer cette fiche"
-              className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-light-surface-container-low text-light-on-surface-variant border border-light-outline-variant hover:border-light-error hover:text-light-error transition-colors"
+              className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-light-surface-container-low text-light-on-surface-variant border border-light-outline-variant hover:border-light-error hover:text-light-error transition-colors"
             >
-              <span className="material-symbols-outlined text-[19px]">
+              <span className="material-symbols-outlined text-[17px]">
                 delete_outline
               </span>
             </button>
@@ -1153,9 +1268,9 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
               onClick={() => importFileInputRef.current?.click()}
               title="Importer un document existant (.txt, .docx, .doc, .html, .rtf)"
               aria-label="Importer un document"
-              className="inline-flex items-center gap-1.5 min-h-[40px] px-3 py-2 rounded-full bg-light-surface-container-low text-light-on-surface border border-light-outline-variant hover:border-light-primary transition-colors"
+              className="inline-flex items-center gap-1 min-h-[32px] px-2.5 py-1 rounded-full bg-light-surface-container-low text-light-on-surface border border-light-outline-variant hover:border-light-primary transition-colors"
             >
-              <span className="material-symbols-outlined text-[18px] text-light-primary" aria-hidden="true">
+              <span className="material-symbols-outlined text-[16px] text-light-primary" aria-hidden="true">
                 upload_file
               </span>
               <span className="font-label text-label-sm whitespace-nowrap hidden sm:inline">
@@ -1168,9 +1283,9 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
               onClick={handleExportPdf}
               title="Télécharger directement le fichier PDF (.pdf)"
               aria-label="Télécharger en PDF"
-              className="inline-flex items-center gap-1.5 min-h-[40px] px-3 py-2 rounded-full bg-light-surface-container-low text-light-on-surface border border-light-outline-variant hover:border-light-primary transition-colors"
+              className="inline-flex items-center gap-1 min-h-[32px] px-2.5 py-1 rounded-full bg-light-surface-container-low text-light-on-surface border border-light-outline-variant hover:border-light-primary transition-colors"
             >
-              <span className="material-symbols-outlined text-[18px] text-light-primary" aria-hidden="true">
+              <span className="material-symbols-outlined text-[16px] text-light-primary" aria-hidden="true">
                 picture_as_pdf
               </span>
               <span className="font-label text-label-sm whitespace-nowrap">
@@ -1183,9 +1298,9 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
               onClick={handlePrint}
               title="Imprimer cette page"
               aria-label="Imprimer"
-              className="inline-flex items-center gap-1.5 min-h-[40px] px-3 py-2 rounded-full bg-light-surface-container-low text-light-on-surface border border-light-outline-variant hover:border-light-primary transition-colors"
+              className="inline-flex items-center gap-1 min-h-[32px] px-2.5 py-1 rounded-full bg-light-surface-container-low text-light-on-surface border border-light-outline-variant hover:border-light-primary transition-colors"
             >
-              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
                 print
               </span>
               <span className="font-label text-label-sm whitespace-nowrap hidden sm:inline">
@@ -1202,13 +1317,13 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
                 aria-haspopup="menu"
                 aria-label="Partager ou exporter cette page"
                 title="Partager, exporter en PDF / .doc ou transférer en Courrier"
-                className={`inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-full border transition-colors ${
+                className={`inline-flex items-center gap-1 min-h-[32px] px-2.5 py-1 rounded-full border transition-colors ${
                   showShareMenu
                     ? 'bg-light-primary text-light-on-primary border-light-primary'
                     : 'bg-light-surface-container-low text-light-on-surface border-light-outline-variant hover:border-light-primary'
                 }`}
               >
-                <span className="material-symbols-outlined text-[18px]">share</span>
+                <span className="material-symbols-outlined text-[16px]">share</span>
                 <span className="font-label text-label-sm whitespace-nowrap">
                   Partager
                 </span>
@@ -1366,7 +1481,7 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
               }
             : undefined
         }
-        className={`bg-light-surface-container-low px-4 sm:px-6 py-2 transition-shadow ${
+        className={`bg-light-surface-container-low px-3 sm:px-5 py-1.5 transition-shadow ${
           ribbonPanel.position
             ? 'rounded-xl border border-light-primary/60 shadow-2xl w-max'
             : 'border-b border-light-outline-variant shadow-xs'
@@ -1375,10 +1490,10 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
         <div
           className={`${
             ribbonPanel.position ? '' : sheetWidthClass
-          } mx-auto flex flex-wrap items-center justify-between gap-2 transition-all duration-150`}
+          } mx-auto flex flex-wrap items-center justify-between gap-1.5 transition-all duration-150`}
         >
           {activeTool === 'text' ? (
-            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 w-full">
+            <div className="flex flex-wrap items-center gap-1 w-full">
               {/* Drag Handle for Formatting Bar */}
               <button
                 type="button"
@@ -1386,9 +1501,9 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
                 style={{ touchAction: 'none' }}
                 aria-label="Déplacer la barre de mise en forme"
                 title="Glisser pour déplacer cette barre d'outils"
-                className="touch-none w-8 h-9 rounded-md inline-flex items-center justify-center text-light-on-surface-variant hover:bg-light-surface-container cursor-grab active:cursor-grabbing shrink-0 select-none"
+                className="touch-none w-7 h-8 rounded-md inline-flex items-center justify-center text-light-on-surface-variant hover:bg-light-surface-container cursor-grab active:cursor-grabbing shrink-0 select-none"
               >
-                <span className="material-symbols-outlined text-[18px]">
+                <span className="material-symbols-outlined text-[17px]">
                   drag_indicator
                 </span>
               </button>
@@ -1398,9 +1513,9 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
                   type="button"
                   onClick={ribbonPanel.resetPosition}
                   title="Réancrer la barre d'outils en haut"
-                  className="inline-flex items-center gap-1 h-8 px-2.5 rounded-full bg-light-surface-container-lowest border border-light-outline-variant hover:border-light-primary font-label text-xs text-light-primary shrink-0"
+                  className="inline-flex items-center gap-1 h-7 px-2 rounded-full bg-light-surface-container-lowest border border-light-outline-variant hover:border-light-primary font-label text-xs text-light-primary shrink-0"
                 >
-                  <span className="material-symbols-outlined text-[14px]">anchor</span>
+                  <span className="material-symbols-outlined text-[13px]">anchor</span>
                   <span>Réancrer</span>
                 </button>
               )}
@@ -1412,7 +1527,7 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
                 onChange={(e) =>
                   handleFontFamilyChange(e.target.value as NoteFontFamily)
                 }
-                className="h-9 px-2.5 rounded-md bg-light-surface-container-lowest border border-light-outline-variant font-label text-label-sm text-light-on-surface focus:outline-none focus:border-light-primary"
+                className="h-8 px-2 rounded-md bg-light-surface-container-lowest border border-light-outline-variant font-label text-label-sm text-light-on-surface focus:outline-none focus:border-light-primary"
               >
                 {FONT_FAMILIES.map((f) => (
                   <option key={f.id} value={f.id}>
@@ -1428,7 +1543,7 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
                 onChange={(e) =>
                   handleFontSizeChange(e.target.value as NoteFontSize)
                 }
-                className="h-9 px-2.5 rounded-md bg-light-surface-container-lowest border border-light-outline-variant font-label text-label-sm text-light-on-surface focus:outline-none focus:border-light-primary"
+                className="h-8 px-2 rounded-md bg-light-surface-container-lowest border border-light-outline-variant font-label text-label-sm text-light-on-surface focus:outline-none focus:border-light-primary"
               >
                 {FONT_SIZES.map((s) => (
                   <option key={s.id} value={s.id}>
@@ -1437,7 +1552,7 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
                 ))}
               </select>
 
-              <div className="w-px h-5 bg-light-outline-variant mx-0.5 hidden sm:block" />
+              <div className="w-px h-4 bg-light-outline-variant mx-0.5 hidden sm:block" />
 
               {/* Inline Styles (with persistent active highlight state) */}
               <button
@@ -1447,13 +1562,13 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
                 onClick={() => applyExecCommand('bold')}
                 aria-label="Gras"
                 title="Gras"
-                className={`w-9 h-9 rounded-md inline-flex items-center justify-center border transition-colors ${
+                className={`w-8 h-8 rounded-md inline-flex items-center justify-center border transition-colors ${
                   activeFormats.bold
                     ? 'bg-light-primary text-light-on-primary border-light-primary shadow-xs'
                     : 'bg-light-surface-container-lowest border-light-outline-variant text-light-on-surface hover:border-light-primary'
                 }`}
               >
-                <span className="material-symbols-outlined text-[18px]">
+                <span className="material-symbols-outlined text-[17px]">
                   format_bold
                 </span>
               </button>
@@ -1465,13 +1580,13 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
                 onClick={() => applyExecCommand('italic')}
                 aria-label="Italique"
                 title="Italique"
-                className={`w-9 h-9 rounded-md inline-flex items-center justify-center border transition-colors ${
+                className={`w-8 h-8 rounded-md inline-flex items-center justify-center border transition-colors ${
                   activeFormats.italic
                     ? 'bg-light-primary text-light-on-primary border-light-primary shadow-xs'
                     : 'bg-light-surface-container-lowest border-light-outline-variant text-light-on-surface hover:border-light-primary'
                 }`}
               >
-                <span className="material-symbols-outlined text-[18px]">
+                <span className="material-symbols-outlined text-[17px]">
                   format_italic
                 </span>
               </button>
@@ -1483,13 +1598,13 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
                 onClick={() => applyExecCommand('underline')}
                 aria-label="Souligner"
                 title="Souligner"
-                className={`w-9 h-9 rounded-md inline-flex items-center justify-center border transition-colors ${
+                className={`w-8 h-8 rounded-md inline-flex items-center justify-center border transition-colors ${
                   activeFormats.underline
                     ? 'bg-light-primary text-light-on-primary border-light-primary shadow-xs'
                     : 'bg-light-surface-container-lowest border-light-outline-variant text-light-on-surface hover:border-light-primary'
                 }`}
               >
-                <span className="material-symbols-outlined text-[18px]">
+                <span className="material-symbols-outlined text-[17px]">
                   format_underlined
                 </span>
               </button>
@@ -1501,13 +1616,13 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
                 onClick={() => applyExecCommand('strikeThrough')}
                 aria-label="Barrer"
                 title="Barrer"
-                className={`w-9 h-9 rounded-md inline-flex items-center justify-center border transition-colors ${
+                className={`w-8 h-8 rounded-md inline-flex items-center justify-center border transition-colors ${
                   activeFormats.strikeThrough
                     ? 'bg-light-primary text-light-on-primary border-light-primary shadow-xs'
                     : 'bg-light-surface-container-lowest border-light-outline-variant text-light-on-surface hover:border-light-primary'
                 }`}
               >
-                <span className="material-symbols-outlined text-[18px]">
+                <span className="material-symbols-outlined text-[17px]">
                   strikethrough_s
                 </span>
               </button>
@@ -1524,13 +1639,13 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
                 }
                 aria-label="Surligner la sélection"
                 title="Surligner la sélection"
-                className={`w-9 h-9 rounded-md inline-flex items-center justify-center border transition-colors ${
+                className={`w-8 h-8 rounded-md inline-flex items-center justify-center border transition-colors ${
                   activeFormats.highlight
                     ? 'bg-light-primary text-light-on-primary border-light-primary shadow-xs'
                     : 'bg-sticky-butter border-light-outline-variant text-light-on-surface hover:border-light-primary'
                 }`}
               >
-                <span className="material-symbols-outlined text-[18px]">
+                <span className="material-symbols-outlined text-[17px]">
                   ink_highlighter
                 </span>
               </button>
@@ -1551,13 +1666,13 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
                 }
                 aria-label="Alignement du texte"
                 title="Centrer / Aligner à gauche"
-                className={`w-9 h-9 rounded-md inline-flex items-center justify-center border transition-colors ${
+                className={`w-8 h-8 rounded-md inline-flex items-center justify-center border transition-colors ${
                   pageStyle.textAlign === 'center'
                     ? 'bg-light-primary text-light-on-primary border-light-primary shadow-xs'
                     : 'bg-light-surface-container-lowest border-light-outline-variant text-light-on-surface hover:border-light-primary'
                 }`}
               >
-                <span className="material-symbols-outlined text-[18px]">
+                <span className="material-symbols-outlined text-[17px]">
                   {pageStyle.textAlign === 'center'
                     ? 'format_align_center'
                     : 'format_align_left'}
@@ -1570,14 +1685,14 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
                 onClick={() => applyExecCommand('removeFormat')}
                 aria-label="Effacer la mise en forme"
                 title="Effacer la mise en forme"
-                className="w-9 h-9 rounded-md inline-flex items-center justify-center bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface-variant hover:border-light-primary"
+                className="w-8 h-8 rounded-md inline-flex items-center justify-center bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface-variant hover:border-light-primary"
               >
-                <span className="material-symbols-outlined text-[18px]">
+                <span className="material-symbols-outlined text-[17px]">
                   format_clear
                 </span>
               </button>
 
-              <div className="flex items-center gap-1.5 ml-auto pl-1">
+              <div className="flex items-center gap-1 ml-auto pl-1">
                 {TEXT_COLORS.map((c) => {
                   const activeColorHex = (
                     activeFormats.foreColor || pageStyle.color
@@ -1592,7 +1707,7 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
                       onClick={() => handleTextColorChange(c.hex)}
                       aria-label={`Couleur ${c.label}`}
                       title={c.label}
-                      className={`w-6 h-6 rounded-full border border-light-outline-variant transition-transform ${
+                      className={`w-5 h-5 rounded-full border border-light-outline-variant transition-transform ${
                         isColorActive
                           ? 'ring-2 ring-light-primary ring-offset-1 scale-110'
                           : 'hover:scale-105'
@@ -1727,9 +1842,19 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
 
       {/* Toast Status Banner */}
       {statusNotice && (
-        <div className="fixed top-28 right-4 z-50 no-print px-4 py-2.5 rounded-full bg-light-inverse-surface text-light-inverse-on-surface shadow-lg font-label text-label-sm flex items-center gap-2">
-          <span className="material-symbols-outlined text-[16px]">check_circle</span>
+        <div className="fixed top-24 right-4 z-50 no-print px-3.5 py-2 rounded-full bg-light-inverse-surface text-light-inverse-on-surface shadow-lg font-label text-label-sm flex items-center gap-1.5">
+          <span className="material-symbols-outlined text-[15px]">check_circle</span>
           <span>{statusNotice}</span>
+        </div>
+      )}
+
+      {/* Live Voice Dictation Interim Banner */}
+      {voiceDictation.isListening && (
+        <div className="fixed top-24 left-1/2 -translate-x-1/2 z-50 no-print px-3.5 py-1.5 rounded-full bg-light-primary text-light-on-primary shadow-lg font-label text-label-sm flex items-center gap-2 max-w-[90vw]">
+          <span className="w-2 h-2 rounded-full bg-white animate-ping shrink-0" />
+          <span className="truncate">
+            {voiceDictation.interimText || 'Dictée vocale en cours — parlez...'}
+          </span>
         </div>
       )}
 
@@ -2252,11 +2377,11 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
         className={`${
           dockPanel.position
             ? 'pointer-events-auto no-print'
-            : 'sticky bottom-6 z-30 flex justify-center px-3 sm:px-6 pointer-events-none no-print'
+            : 'sticky bottom-4 z-30 flex justify-center px-3 sm:px-6 pointer-events-none no-print'
         }`}
       >
         <div
-          className={`pointer-events-auto inline-flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-2 rounded-full bg-light-surface-container-lowest border overflow-x-auto max-w-full ${
+          className={`pointer-events-auto inline-flex items-center gap-0.5 sm:gap-1 px-2 py-1 rounded-full bg-light-surface-container-lowest border overflow-x-auto max-w-full ${
             dockPanel.position
               ? 'border-light-primary/60 shadow-2xl'
               : 'border-light-outline-variant shadow-lg'
@@ -2268,9 +2393,9 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
             style={{ touchAction: 'none' }}
             aria-label="Déplacer la barre flottante"
             title="Glisser pour placer cette barre où vous voulez"
-            className="touch-none inline-flex items-center justify-center w-8 h-10 rounded-full text-light-on-surface-variant hover:bg-light-surface-container cursor-grab active:cursor-grabbing shrink-0 select-none"
+            className="touch-none inline-flex items-center justify-center w-7 h-8 rounded-full text-light-on-surface-variant hover:bg-light-surface-container cursor-grab active:cursor-grabbing shrink-0 select-none"
           >
-            <span className="material-symbols-outlined text-[18px]">
+            <span className="material-symbols-outlined text-[17px]">
               drag_indicator
             </span>
           </button>
@@ -2281,9 +2406,9 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
               onClick={dockPanel.resetPosition}
               aria-label="Réancrer la barre en bas"
               title="Réancrer en bas de l'écran"
-              className="inline-flex items-center justify-center w-8 h-10 rounded-full text-light-primary hover:bg-light-surface-container shrink-0"
+              className="inline-flex items-center justify-center w-7 h-8 rounded-full text-light-primary hover:bg-light-surface-container shrink-0"
             >
-              <span className="material-symbols-outlined text-[17px]">anchor</span>
+              <span className="material-symbols-outlined text-[16px]">anchor</span>
             </button>
           )}
 
@@ -2296,13 +2421,13 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
                 onClick={() => applyExecCommand('bold')}
                 aria-label="Gras"
                 title="Mettre en gras (sans remonter)"
-                className={`inline-flex items-center justify-center w-10 h-10 rounded-full transition-colors shrink-0 ${
+                className={`inline-flex items-center justify-center w-8 h-8 rounded-full transition-colors shrink-0 ${
                   activeFormats.bold
                     ? 'bg-light-primary text-light-on-primary'
                     : 'text-light-on-surface hover:bg-light-surface-container'
                 }`}
               >
-                <span className="material-symbols-outlined text-[19px]">
+                <span className="material-symbols-outlined text-[18px]">
                   format_bold
                 </span>
               </button>
@@ -2313,13 +2438,13 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
                 onClick={() => applyExecCommand('italic')}
                 aria-label="Italique"
                 title="Italique"
-                className={`inline-flex items-center justify-center w-10 h-10 rounded-full transition-colors shrink-0 ${
+                className={`inline-flex items-center justify-center w-8 h-8 rounded-full transition-colors shrink-0 ${
                   activeFormats.italic
                     ? 'bg-light-primary text-light-on-primary'
                     : 'text-light-on-surface hover:bg-light-surface-container'
                 }`}
               >
-                <span className="material-symbols-outlined text-[19px]">
+                <span className="material-symbols-outlined text-[18px]">
                   format_italic
                 </span>
               </button>
@@ -2330,13 +2455,13 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
                 onClick={() => applyExecCommand('underline')}
                 aria-label="Souligner"
                 title="Souligner"
-                className={`inline-flex items-center justify-center w-10 h-10 rounded-full transition-colors shrink-0 ${
+                className={`inline-flex items-center justify-center w-8 h-8 rounded-full transition-colors shrink-0 ${
                   activeFormats.underline
                     ? 'bg-light-primary text-light-on-primary'
                     : 'text-light-on-surface hover:bg-light-surface-container'
                 }`}
               >
-                <span className="material-symbols-outlined text-[19px]">
+                <span className="material-symbols-outlined text-[18px]">
                   format_underlined
                 </span>
               </button>
@@ -2352,17 +2477,17 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
                 }
                 aria-label="Surligner la sélection"
                 title="Surligner le texte sélectionné"
-                className={`inline-flex items-center justify-center w-10 h-10 rounded-full transition-colors shrink-0 ${
+                className={`inline-flex items-center justify-center w-8 h-8 rounded-full transition-colors shrink-0 ${
                   activeFormats.highlight
                     ? 'bg-light-primary text-light-on-primary'
                     : 'bg-sticky-butter/70 text-light-on-surface hover:bg-sticky-butter'
                 }`}
               >
-                <span className="material-symbols-outlined text-[18px]">
+                <span className="material-symbols-outlined text-[17px]">
                   ink_highlighter
                 </span>
               </button>
-              <div className="w-px h-6 bg-light-outline-variant mx-0.5 shrink-0" />
+              <div className="w-px h-5 bg-light-outline-variant mx-0.5 shrink-0" />
             </>
           )}
 
@@ -2374,13 +2499,13 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
             }}
             aria-label="Mode texte"
             title="Mode texte"
-            className={`inline-flex items-center justify-center w-10 h-10 sm:w-11 sm:h-11 rounded-full transition-colors shrink-0 ${
+            className={`inline-flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 rounded-full transition-colors shrink-0 ${
               activeTool === 'text'
                 ? 'bg-light-primary text-light-on-primary'
                 : 'text-light-on-surface hover:bg-light-surface-container'
             }`}
           >
-            <span className="material-symbols-outlined text-[20px]">title</span>
+            <span className="material-symbols-outlined text-[18px]">title</span>
           </button>
 
           <button
@@ -2388,13 +2513,13 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
             onClick={() => setActiveTool('pen')}
             aria-label="Stylo"
             title="Stylo"
-            className={`inline-flex items-center justify-center w-10 h-10 sm:w-11 sm:h-11 rounded-full transition-colors shrink-0 ${
+            className={`inline-flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 rounded-full transition-colors shrink-0 ${
               activeTool === 'pen'
                 ? 'bg-light-primary text-light-on-primary'
                 : 'text-light-on-surface hover:bg-light-surface-container'
             }`}
           >
-            <span className="material-symbols-outlined text-[20px]">edit</span>
+            <span className="material-symbols-outlined text-[18px]">edit</span>
           </button>
 
           <button
@@ -2402,13 +2527,13 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
             onClick={() => setActiveTool('highlighter')}
             aria-label="Surligneur"
             title="Surligneur"
-            className={`inline-flex items-center justify-center w-10 h-10 sm:w-11 sm:h-11 rounded-full transition-colors shrink-0 ${
+            className={`inline-flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 rounded-full transition-colors shrink-0 ${
               activeTool === 'highlighter'
                 ? 'bg-light-primary text-light-on-primary'
                 : 'text-light-on-surface hover:bg-light-surface-container'
             }`}
           >
-            <span className="material-symbols-outlined text-[20px]">
+            <span className="material-symbols-outlined text-[18px]">
               ink_highlighter
             </span>
           </button>
@@ -2418,16 +2543,16 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
             onClick={() => setActiveTool('eraser')}
             aria-label="Gomme"
             title="Gomme"
-            className={`inline-flex items-center justify-center w-10 h-10 sm:w-11 sm:h-11 rounded-full transition-colors shrink-0 ${
+            className={`inline-flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 rounded-full transition-colors shrink-0 ${
               activeTool === 'eraser'
                 ? 'bg-light-primary text-light-on-primary'
                 : 'text-light-on-surface hover:bg-light-surface-container'
             }`}
           >
-            <span className="material-symbols-outlined text-[20px]">ink_eraser</span>
+            <span className="material-symbols-outlined text-[18px]">ink_eraser</span>
           </button>
 
-          <div className="w-px h-6 bg-light-outline-variant mx-0.5 shrink-0" />
+          <div className="w-px h-5 bg-light-outline-variant mx-0.5 shrink-0" />
 
           <button
             type="button"
@@ -2463,13 +2588,13 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
             }}
             aria-label="Ajouter une liste à cocher"
             title="Ajouter une liste à cocher"
-            className={`inline-flex items-center justify-center w-10 h-10 sm:w-11 sm:h-11 rounded-full transition-colors shrink-0 ${
+            className={`inline-flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 rounded-full transition-colors shrink-0 ${
               hasChecklist
                 ? 'text-light-primary bg-light-surface-container'
                 : 'text-light-on-surface hover:bg-light-surface-container'
             }`}
           >
-            <span className="material-symbols-outlined text-[20px]">check_box</span>
+            <span className="material-symbols-outlined text-[18px]">check_box</span>
           </button>
 
           <button
@@ -2482,13 +2607,13 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
             }
             aria-label="Afficher ou masquer le bloc croquis"
             title="Bloc croquis au stylet"
-            className={`inline-flex items-center justify-center w-10 h-10 sm:w-11 sm:h-11 rounded-full transition-colors shrink-0 ${
+            className={`inline-flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 rounded-full transition-colors shrink-0 ${
               hasSketchBlock
                 ? 'text-light-primary bg-light-surface-container'
                 : 'text-light-on-surface hover:bg-light-surface-container'
             }`}
           >
-            <span className="material-symbols-outlined text-[20px]">gesture</span>
+            <span className="material-symbols-outlined text-[18px]">gesture</span>
           </button>
 
           <button
@@ -2497,9 +2622,9 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
             disabled={undoStack.length === 0}
             aria-label="Annuler la dernière écriture"
             title="Annuler la dernière écriture"
-            className="inline-flex items-center justify-center w-10 h-10 sm:w-11 sm:h-11 rounded-full text-light-on-surface-variant hover:bg-light-surface-container disabled:opacity-35 transition-colors shrink-0"
+            className="inline-flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 rounded-full text-light-on-surface-variant hover:bg-light-surface-container disabled:opacity-35 transition-colors shrink-0"
           >
-            <span className="material-symbols-outlined text-[20px]">undo</span>
+            <span className="material-symbols-outlined text-[18px]">undo</span>
           </button>
 
           <button
@@ -2508,9 +2633,9 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
             disabled={redoStack.length === 0}
             aria-label="Rétablir"
             title="Rétablir"
-            className="inline-flex items-center justify-center w-10 h-10 sm:w-11 sm:h-11 rounded-full text-light-on-surface-variant hover:bg-light-surface-container disabled:opacity-35 transition-colors shrink-0"
+            className="inline-flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 rounded-full text-light-on-surface-variant hover:bg-light-surface-container disabled:opacity-35 transition-colors shrink-0"
           >
-            <span className="material-symbols-outlined text-[20px]">redo</span>
+            <span className="material-symbols-outlined text-[18px]">redo</span>
           </button>
         </div>
       </div>

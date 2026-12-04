@@ -462,7 +462,7 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
           key={card.id}
           onPointerDown={(e) => startDragCard(e, card)}
           style={styleTransform}
-          className={`relative p-5 sm:p-6 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant flex flex-col gap-4 ${
+          className={`relative p-4 sm:p-5 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant flex flex-col gap-3 ${
             isDraggingThis
               ? 'z-30 shadow-xl ring-2 ring-light-primary/40 cursor-grabbing'
               : 'shadow-md'
@@ -478,9 +478,9 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
               style={{ touchAction: 'none' }}
               aria-label="Déplacer cette fiche"
               title="Glisser pour déplacer"
-              className="touch-none shrink-0 w-10 h-10 -ml-1 -mt-1 rounded-md inline-flex items-center justify-center text-light-on-surface-variant hover:bg-light-surface-container cursor-grab active:cursor-grabbing select-none"
+              className="touch-none shrink-0 w-8 h-8 -ml-1 -mt-0.5 rounded-md inline-flex items-center justify-center text-light-on-surface-variant hover:bg-light-surface-container cursor-grab active:cursor-grabbing select-none"
             >
-              <span className="material-symbols-outlined text-[20px]">
+              <span className="material-symbols-outlined text-[18px]">
                 drag_indicator
               </span>
             </button>
@@ -495,7 +495,7 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
                     false
                   )
                 }
-                className="w-full bg-transparent border-0 p-0 font-headline text-title-lg text-light-on-surface focus:outline-none"
+                className="w-full bg-transparent border-0 p-0 font-headline text-title-md text-light-on-surface focus:outline-none"
               />
               {card.subtitle !== undefined && (
                 <input
@@ -508,12 +508,12 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
                       false
                     )
                   }
-                  className="w-full bg-transparent border-0 p-0 font-mono text-mono-sm text-light-on-surface-variant tabular-nums focus:outline-none"
+                  className="w-full bg-transparent border-0 p-0 font-mono text-[11px] text-light-on-surface-variant tabular-nums focus:outline-none"
                 />
               )}
             </div>
-            <div className="flex items-center gap-1.5 shrink-0">
-              <span className="inline-flex items-center px-3 py-1 rounded-full bg-light-surface-container text-light-tertiary font-label text-label-sm">
+            <div className="flex items-center gap-1 shrink-0">
+              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-light-surface-container text-light-tertiary font-label text-label-sm">
                 {card.badge || 'Croquis stylet'}
               </span>
               <button
@@ -521,15 +521,15 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
                 onClick={() => handleDeleteCard(card.id)}
                 aria-label="Supprimer cette fiche croquis"
                 title="Supprimer cette fiche"
-                className="w-8 h-8 rounded-full inline-flex items-center justify-center text-light-on-surface-variant hover:text-light-error hover:bg-light-surface-container transition-colors"
+                className="w-7 h-7 rounded-full inline-flex items-center justify-center text-light-on-surface-variant hover:text-light-error hover:bg-light-surface-container transition-colors"
               >
-                <span className="material-symbols-outlined text-[18px]">close</span>
+                <span className="material-symbols-outlined text-[17px]">close</span>
               </button>
             </div>
           </header>
 
           <div
-            className={`relative rounded-md bg-light-surface-container-low border p-4 flex items-center justify-center ${
+            className={`relative rounded-md bg-light-surface-container-low border p-3 flex items-center justify-center ${
               isInk ? 'border-light-primary z-20' : 'border-light-outline-variant'
             }`}
           >
@@ -695,7 +695,7 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
           key={card.id}
           onPointerDown={(e) => startDragCard(e, card)}
           style={styleTransform}
-          className={`relative w-full p-5 rounded-lg bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant flex flex-col gap-2 ${
+          className={`relative w-full p-4 rounded-lg bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant flex flex-col gap-1.5 ${
             isDraggingThis
               ? 'z-30 shadow-xl ring-2 ring-light-primary/40 cursor-grabbing'
               : 'shadow-md'
@@ -703,7 +703,7 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
             tool === 'drag' ? 'touch-none select-none' : ''
           }`}
         >
-          <header className="flex items-center justify-between gap-2">
+          <header className="flex items-center justify-between gap-1.5">
             <button
               type="button"
               data-drag-handle="true"
@@ -711,9 +711,9 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
               style={{ touchAction: 'none' }}
               aria-label="Déplacer le bloc"
               title="Glisser pour déplacer"
-              className="touch-none shrink-0 w-10 h-10 -ml-1 rounded-md inline-flex items-center justify-center text-light-on-surface-variant hover:bg-light-surface-container cursor-grab active:cursor-grabbing select-none"
+              className="touch-none shrink-0 w-8 h-8 -ml-1 rounded-md inline-flex items-center justify-center text-light-on-surface-variant hover:bg-light-surface-container cursor-grab active:cursor-grabbing select-none"
             >
-              <span className="material-symbols-outlined text-[20px]">
+              <span className="material-symbols-outlined text-[18px]">
                 drag_indicator
               </span>
             </button>
@@ -737,9 +737,9 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
               onClick={() => handleDeleteCard(card.id)}
               aria-label="Supprimer le bloc"
               title="Supprimer le bloc"
-              className="w-9 h-9 rounded-full inline-flex items-center justify-center text-light-on-surface-variant hover:text-light-error hover:bg-light-surface-container transition-colors shrink-0"
+              className="w-7 h-7 rounded-full inline-flex items-center justify-center text-light-on-surface-variant hover:text-light-error hover:bg-light-surface-container transition-colors shrink-0"
             >
-              <span className="material-symbols-outlined text-[18px]">close</span>
+              <span className="material-symbols-outlined text-[17px]">close</span>
             </button>
           </header>
           <textarea
@@ -773,7 +773,7 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
         style={styleTransform}
         className={`relative ${
           isCompactRight ? 'w-full sm:w-72 self-end' : 'w-full'
-        } p-5 pt-2 rounded-md ${bgClass} text-light-on-surface border border-light-outline-variant flex flex-col gap-2.5 ${
+        } p-3.5 pt-1.5 rounded-md ${bgClass} text-light-on-surface border border-light-outline-variant flex flex-col gap-2 ${
           isDraggingThis
             ? 'z-30 shadow-xl ring-2 ring-light-primary/40 cursor-grabbing'
             : 'shadow-md'
@@ -781,17 +781,17 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
           tool === 'drag' ? 'touch-none select-none' : ''
         }`}
       >
-        {/* Dedicated tactile top drag grip bar for Post-its (>= 44px touch target) */}
+        {/* Dedicated tactile top drag grip bar for Post-its */}
         <div
           data-drag-handle="true"
           onPointerDown={(e) => startDragFromHandle(e, card)}
           style={{ touchAction: 'none' }}
           title="Glisser pour déplacer le post-it"
           aria-label="Glisser pour déplacer le post-it"
-          className="touch-none min-h-[44px] -mx-3 px-3 rounded bg-black/[0.04] flex items-center justify-between text-light-on-surface-variant hover:bg-black/[0.08] cursor-grab active:cursor-grabbing select-none"
+          className="touch-none min-h-[34px] -mx-2 px-2.5 rounded bg-black/[0.04] flex items-center justify-between text-light-on-surface-variant hover:bg-black/[0.08] cursor-grab active:cursor-grabbing select-none"
         >
-          <span className="inline-flex items-center gap-1.5 font-label text-label-sm">
-            <span className="material-symbols-outlined text-[19px]">
+          <span className="inline-flex items-center gap-1 font-label text-label-sm">
+            <span className="material-symbols-outlined text-[17px]">
               drag_indicator
             </span>
             <span>Déplacer</span>
@@ -928,16 +928,16 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
   return (
     <div className="min-h-screen flex flex-col bg-light-surface-container-low text-light-on-surface canvas-dots">
       {/* Contextual Canvas Top Bar */}
-      <header className="sticky top-0 z-30 bg-light-surface border-b border-light-outline-variant px-4 sm:px-6 py-3">
-        <div className="max-w-4xl mx-auto flex flex-wrap items-center justify-between gap-3 sm:gap-4">
-          <div className="flex items-center gap-3">
+      <header className="sticky top-0 z-30 bg-light-surface border-b border-light-outline-variant px-3 sm:px-5 py-2">
+        <div className="max-w-4xl mx-auto flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
               onClick={onBackToShelf}
               aria-label="Retour à l'étagère"
-              className="inline-flex items-center justify-center w-11 h-11 rounded-full bg-light-surface-container-low text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container-high active:scale-95 transition-all"
+              className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-surface-container-low text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container-high active:scale-95 transition-all shrink-0"
             >
-              <span className="material-symbols-outlined text-[20px]">arrow_back</span>
+              <span className="material-symbols-outlined text-[19px]">arrow_back</span>
             </button>
 
             <div className="flex flex-col min-w-0">
@@ -955,7 +955,7 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
                     onChange={(e) => setNbTitleDraft(e.target.value)}
                     onBlur={commitNbRename}
                     aria-label="Nouveau nom du carnet"
-                    className="h-8 px-2.5 rounded bg-light-surface-container-lowest border border-light-primary font-headline text-title-md text-light-on-surface focus:outline-none w-44 sm:w-56"
+                    className="h-7 px-2 rounded bg-light-surface-container-lowest border border-light-primary font-headline text-title-md text-light-on-surface focus:outline-none w-44 sm:w-56"
                   />
                 </form>
               ) : (
@@ -963,7 +963,7 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
                   <h1
                     onClick={() => setEditingNbTitle(true)}
                     title="Cliquer pour renommer ce carnet"
-                    className="font-headline text-title-lg text-light-on-surface truncate cursor-pointer hover:text-light-primary transition-colors"
+                    className="font-headline text-title-md text-light-on-surface truncate cursor-pointer hover:text-light-primary transition-colors"
                   >
                     {notebook.title}
                   </h1>
@@ -987,7 +987,7 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
                   </button>
                 </div>
               )}
-              <span className="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">
+              <span className="font-mono text-[11px] text-light-on-surface-variant tabular-nums truncate">
                 {notebook.boardTitle}
               </span>
             </div>
@@ -995,7 +995,7 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
 
           {/* Mode Switcher */}
           <div
-            className="inline-flex items-center p-1 rounded-full bg-light-surface-container-high border border-light-outline-variant overflow-x-auto max-w-full"
+            className="inline-flex items-center p-0.5 rounded-full bg-light-surface-container-high border border-light-outline-variant overflow-x-auto max-w-full"
             role="tablist"
             aria-label="Mode du carnet"
           >
@@ -1004,7 +1004,7 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
               role="tab"
               aria-selected="false"
               onClick={() => onSwitchMode('page')}
-              className="inline-flex items-center min-h-[36px] px-3.5 sm:px-4 py-1.5 rounded-full text-light-on-surface-variant hover:text-light-on-surface font-label text-label-lg transition-colors whitespace-nowrap"
+              className="inline-flex items-center min-h-[30px] px-3 py-1 rounded-full text-light-on-surface-variant hover:text-light-on-surface font-label text-label-sm transition-colors whitespace-nowrap"
             >
               Page
             </button>
@@ -1013,9 +1013,9 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
               role="tab"
               aria-selected="false"
               onClick={() => onSwitchMode('document')}
-              className="inline-flex items-center gap-1 min-h-[36px] px-3.5 sm:px-4 py-1.5 rounded-full text-light-on-surface-variant hover:text-light-on-surface font-label text-label-lg transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1 min-h-[30px] px-3 py-1 rounded-full text-light-on-surface-variant hover:text-light-on-surface font-label text-label-sm transition-colors whitespace-nowrap"
             >
-              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+              <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
                 article
               </span>
               <span>Courrier</span>
@@ -1024,15 +1024,15 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
               type="button"
               role="tab"
               aria-selected="true"
-              className="min-h-[36px] px-3.5 sm:px-4 py-1.5 rounded-full bg-light-surface-container-lowest text-light-on-surface shadow-sm font-label text-label-lg whitespace-nowrap"
+              className="min-h-[30px] px-3 py-1 rounded-full bg-light-surface-container-lowest text-light-on-surface shadow-xs font-label text-label-sm whitespace-nowrap"
             >
               Tableau libre
             </button>
           </div>
 
           {/* Zoom & Share */}
-          <div className="flex items-center gap-2">
-            <div className="inline-flex items-center min-h-[40px] px-2 py-1 rounded-full bg-light-surface-container-low border border-light-outline-variant font-mono text-mono-sm text-light-on-surface tabular-nums">
+          <div className="flex items-center gap-1.5">
+            <div className="inline-flex items-center min-h-[32px] px-1.5 py-0.5 rounded-full bg-light-surface-container-low border border-light-outline-variant font-mono text-mono-sm text-light-on-surface tabular-nums">
               <button
                 type="button"
                 onClick={() => setZoom((z) => Math.max(75, z - 10))}
@@ -1041,7 +1041,7 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
               >
                 -
               </button>
-              <span className="px-1.5">{zoom}%</span>
+              <span className="px-1">{zoom}%</span>
               <button
                 type="button"
                 onClick={() => setZoom((z) => Math.min(130, z + 10))}
@@ -1056,9 +1056,9 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
               type="button"
               onClick={onOpenBackupModal}
               aria-label="Exporter la planche"
-              className="inline-flex items-center justify-center w-11 h-11 rounded-full bg-light-surface-container-low text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container-high transition-colors"
+              className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-surface-container-low text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container-high transition-colors"
             >
-              <span className="material-symbols-outlined text-[20px]">share</span>
+              <span className="material-symbols-outlined text-[18px]">share</span>
             </button>
           </div>
         </div>
@@ -1245,11 +1245,11 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
         className={`${
           dockPanel.position
             ? 'pointer-events-auto'
-            : 'sticky bottom-6 z-30 flex justify-center px-3 sm:px-6 pointer-events-none'
+            : 'sticky bottom-4 z-30 flex justify-center px-3 sm:px-6 pointer-events-none'
         }`}
       >
         <div
-          className={`pointer-events-auto inline-flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-2 rounded-full bg-light-surface-container-lowest border overflow-x-auto max-w-full ${
+          className={`pointer-events-auto inline-flex items-center gap-0.5 sm:gap-1 px-2 py-1 rounded-full bg-light-surface-container-lowest border overflow-x-auto max-w-full ${
             dockPanel.position
               ? 'border-light-primary/60 shadow-2xl'
               : 'border-light-outline-variant shadow-lg'
@@ -1261,9 +1261,9 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
             style={{ touchAction: 'none' }}
             aria-label="Déplacer la barre d'outils"
             title="Glisser pour déplacer cette barre d'outils"
-            className="touch-none inline-flex items-center justify-center w-8 h-10 rounded-full text-light-on-surface-variant hover:bg-light-surface-container cursor-grab active:cursor-grabbing shrink-0 select-none"
+            className="touch-none inline-flex items-center justify-center w-7 h-8 rounded-full text-light-on-surface-variant hover:bg-light-surface-container cursor-grab active:cursor-grabbing shrink-0 select-none"
           >
-            <span className="material-symbols-outlined text-[18px]">
+            <span className="material-symbols-outlined text-[17px]">
               drag_indicator
             </span>
           </button>
@@ -1274,21 +1274,21 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
               onClick={dockPanel.resetPosition}
               aria-label="Réancrer la barre en bas"
               title="Réancrer en bas de l'écran"
-              className="inline-flex items-center justify-center w-8 h-10 rounded-full text-light-primary hover:bg-light-surface-container shrink-0"
+              className="inline-flex items-center justify-center w-7 h-8 rounded-full text-light-primary hover:bg-light-surface-container shrink-0"
             >
-              <span className="material-symbols-outlined text-[17px]">anchor</span>
+              <span className="material-symbols-outlined text-[16px]">anchor</span>
             </button>
           )}
 
           <button
             type="button"
             onClick={handleAddSticky}
-            className="inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3.5 sm:px-4 py-1.5 rounded-full bg-light-primary text-light-on-primary hover:bg-light-primary-container transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex items-center justify-center gap-1 min-h-[32px] px-3 py-1 rounded-full bg-light-primary text-light-on-primary hover:bg-light-primary-container transition-colors whitespace-nowrap shrink-0"
           >
-            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+            <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
               sticky_note_2
             </span>
-            <span className="font-label text-label-lg">Post-it</span>
+            <span className="font-label text-label-sm">Post-it</span>
           </button>
 
           <button
@@ -1300,13 +1300,13 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
                 ? 'Revenir à l’édition du texte'
                 : 'Déplacer librement les post-its au doigt'
             }
-            className={`inline-flex items-center justify-center w-10 h-10 sm:w-11 sm:h-11 rounded-full transition-colors shrink-0 ${
+            className={`inline-flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 rounded-full transition-colors shrink-0 ${
               tool === 'drag'
                 ? 'bg-light-primary text-light-on-primary'
                 : 'text-light-on-surface hover:bg-light-surface-container'
             }`}
           >
-            <span className="material-symbols-outlined text-[20px]">open_with</span>
+            <span className="material-symbols-outlined text-[18px]">open_with</span>
           </button>
 
           <button
@@ -1314,13 +1314,13 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
             onClick={() => setTool((t) => (t === 'pen' ? 'move' : 'pen'))}
             aria-label="Dessiner au stylet"
             title="Dessiner au stylet"
-            className={`inline-flex items-center justify-center w-10 h-10 sm:w-11 sm:h-11 rounded-full transition-colors shrink-0 ${
+            className={`inline-flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 rounded-full transition-colors shrink-0 ${
               tool === 'pen'
                 ? 'bg-light-primary text-light-on-primary'
                 : 'text-light-on-surface hover:bg-light-surface-container'
             }`}
           >
-            <span className="material-symbols-outlined text-[20px]">draw</span>
+            <span className="material-symbols-outlined text-[18px]">draw</span>
           </button>
 
           <button
@@ -1330,13 +1330,13 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
             }
             aria-label="Surligneur"
             title="Surligneur"
-            className={`inline-flex items-center justify-center w-10 h-10 sm:w-11 sm:h-11 rounded-full transition-colors shrink-0 ${
+            className={`inline-flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 rounded-full transition-colors shrink-0 ${
               tool === 'highlighter'
                 ? 'bg-light-primary text-light-on-primary'
                 : 'text-light-on-surface hover:bg-light-surface-container'
             }`}
           >
-            <span className="material-symbols-outlined text-[20px]">
+            <span className="material-symbols-outlined text-[18px]">
               ink_highlighter
             </span>
           </button>
@@ -1346,13 +1346,13 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
             onClick={() => setTool((t) => (t === 'eraser' ? 'move' : 'eraser'))}
             aria-label="Gomme"
             title="Gomme"
-            className={`inline-flex items-center justify-center w-10 h-10 sm:w-11 sm:h-11 rounded-full transition-colors shrink-0 ${
+            className={`inline-flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 rounded-full transition-colors shrink-0 ${
               tool === 'eraser'
                 ? 'bg-light-primary text-light-on-primary'
                 : 'text-light-on-surface hover:bg-light-surface-container'
             }`}
           >
-            <span className="material-symbols-outlined text-[20px]">ink_eraser</span>
+            <span className="material-symbols-outlined text-[18px]">ink_eraser</span>
           </button>
 
           <button
@@ -1360,12 +1360,12 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
             onClick={handleAddTextCard}
             aria-label="Ajouter du texte"
             title="Ajouter du texte"
-            className="inline-flex items-center justify-center w-10 h-10 sm:w-11 sm:h-11 rounded-full text-light-on-surface hover:bg-light-surface-container transition-colors shrink-0"
+            className="inline-flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 rounded-full text-light-on-surface hover:bg-light-surface-container transition-colors shrink-0"
           >
-            <span className="material-symbols-outlined text-[20px]">title</span>
+            <span className="material-symbols-outlined text-[18px]">title</span>
           </button>
 
-          <div className="w-px h-6 bg-light-outline-variant mx-0.5 sm:mx-1 shrink-0" />
+          <div className="w-px h-5 bg-light-outline-variant mx-0.5 shrink-0" />
 
           <button
             type="button"
@@ -1373,9 +1373,9 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
             disabled={undoStack.length === 0}
             aria-label="Annuler"
             title="Annuler"
-            className="inline-flex items-center justify-center w-10 h-10 sm:w-11 sm:h-11 rounded-full text-light-on-surface-variant hover:bg-light-surface-container disabled:opacity-35 transition-colors shrink-0"
+            className="inline-flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 rounded-full text-light-on-surface-variant hover:bg-light-surface-container disabled:opacity-35 transition-colors shrink-0"
           >
-            <span className="material-symbols-outlined text-[20px]">undo</span>
+            <span className="material-symbols-outlined text-[18px]">undo</span>
           </button>
 
           <button
@@ -1384,9 +1384,9 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
             disabled={redoStack.length === 0}
             aria-label="Rétablir"
             title="Rétablir"
-            className="inline-flex items-center justify-center w-10 h-10 sm:w-11 sm:h-11 rounded-full text-light-on-surface-variant hover:bg-light-surface-container disabled:opacity-35 transition-colors shrink-0"
+            className="inline-flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 rounded-full text-light-on-surface-variant hover:bg-light-surface-container disabled:opacity-35 transition-colors shrink-0"
           >
-            <span className="material-symbols-outlined text-[20px]">redo</span>
+            <span className="material-symbols-outlined text-[18px]">redo</span>
           </button>
 
           <button
@@ -1394,9 +1394,9 @@ export const FreeCanvasView: React.FC<FreeCanvasViewProps> = ({
             onClick={handleResetView}
             aria-label="Recentrer le tableau"
             title="Recentrer le tableau"
-            className="inline-flex items-center justify-center w-10 h-10 sm:w-11 sm:h-11 rounded-full text-light-on-surface-variant hover:bg-light-surface-container transition-colors shrink-0"
+            className="inline-flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 rounded-full text-light-on-surface-variant hover:bg-light-surface-container transition-colors shrink-0"
           >
-            <span className="material-symbols-outlined text-[20px]">
+            <span className="material-symbols-outlined text-[18px]">
               center_focus_strong
             </span>
           </button>
