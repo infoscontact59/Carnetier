@@ -137,15 +137,16 @@ const GUIDE_CHAPTERS: GuideChapter[] = [
       },
       {
         icon: 'offline_pin',
-        title: 'Fonctionne hors connexion',
+        title: 'Sauvegarde automatique dans le navigateur',
         description:
-          'Vos carnets sont sauvegardés automatiquement sur votre appareil. Vous pouvez aussi installer Carnetier sur votre téléphone ou ordinateur depuis les réglages.',
+          'Vos carnets sont enregistrés automatiquement en temps réel dans la mémoire locale de votre navigateur sur cet appareil (accessible hors connexion). Vous pouvez aussi installer Carnetier depuis les Réglages.',
+        tip: 'Attention : effacer « Cookies et autres données de site » dans votre navigateur remet cette mémoire locale à zéro (vider uniquement le cache ou l’historique conserve vos carnets).',
       },
       {
         icon: 'folder_zip',
-        title: 'Archive de secours (.carnet)',
+        title: 'Archive de secours (.carnet) dans Téléchargements',
         description:
-          'Ouvrez Sauvegarde et export pour télécharger une copie complète au format .carnet ou Markdown, et la restaurer à tout moment.',
+          'Ouvrez Sauvegarde et export pour enregistrer un vrai fichier de secours (.carnet ou Markdown) dans votre dossier Téléchargements. Conservez-le avant tout grand nettoyage du navigateur ou changement d’appareil pour tout restaurer en un clic.',
       },
     ],
   },
