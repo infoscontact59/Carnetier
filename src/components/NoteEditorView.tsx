@@ -25,6 +25,11 @@ import {
 } from '../utils/storage';
 import { useMovablePanel } from '../hooks/useMovablePanel';
 import { useVoiceDictation, useVoiceReader } from '../utils/speech';
+import {
+  APP_BG_PRESETS,
+  loadAppBackground,
+  resolveBackgroundStyle,
+} from '../utils/backgrounds';
 
 interface NoteEditorViewProps {
   notebook: Notebook;
@@ -950,8 +955,22 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
         ? 'Feuille large (passer pleine page)'
         : 'Élargir la feuille';
 
+  const appBgStyle = loadAppBackground();
+  const isDefaultAppBg =
+    appBgStyle.mode === 'preset' && appBgStyle.presetId === 'paper-rose';
+  const appBgResolved = resolveBackgroundStyle(
+    appBgStyle,
+    APP_BG_PRESETS,
+    'paper-rose'
+  );
+
   return (
-    <div className="min-h-screen flex flex-col bg-light-surface-container text-light-on-surface">
+    <div
+      style={isDefaultAppBg ? undefined : appBgResolved.css}
+      className={`min-h-screen flex flex-col text-light-on-surface ${
+        isDefaultAppBg ? 'bg-light-surface-container' : ''
+      }`}
+    >
       {/* Compact Sticky Top Bar (No duplicate ribbon) */}
       <header className="sticky top-0 z-30 bg-light-surface border-b border-light-outline-variant px-3 sm:px-5 py-2 no-print">
         <div className="max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-2">

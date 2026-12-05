@@ -14,6 +14,11 @@ import {
 } from '../utils/editorFormats';
 import { useMovablePanel } from '../hooks/useMovablePanel';
 import { useVoiceDictation, useVoiceReader } from '../utils/speech';
+import {
+  APP_BG_PRESETS,
+  loadAppBackground,
+  resolveBackgroundStyle,
+} from '../utils/backgrounds';
 
 interface DocumentEditorViewProps {
   notebook: Notebook;
@@ -380,8 +385,22 @@ export const DocumentEditorView: React.FC<DocumentEditorViewProps> = ({
       ? sortedPages[currentIdx + 1]
       : null;
 
+  const appBgStyle = loadAppBackground();
+  const isDefaultAppBg =
+    appBgStyle.mode === 'preset' && appBgStyle.presetId === 'paper-rose';
+  const appBgResolved = resolveBackgroundStyle(
+    appBgStyle,
+    APP_BG_PRESETS,
+    'paper-rose'
+  );
+
   return (
-    <div className="min-h-screen flex flex-col bg-light-surface-container text-light-on-surface">
+    <div
+      style={isDefaultAppBg ? undefined : appBgResolved.css}
+      className={`min-h-screen flex flex-col text-light-on-surface ${
+        isDefaultAppBg ? 'bg-light-surface-container' : ''
+      }`}
+    >
       {/* Unified Sticky Top Header + Word Processor Ribbon */}
       <div className="sticky top-0 z-30 bg-light-surface border-b border-light-outline-variant shadow-xs no-print">
         <header className="px-3 sm:px-5 py-2 border-b border-light-outline-variant/60">

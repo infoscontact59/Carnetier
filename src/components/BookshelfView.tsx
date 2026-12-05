@@ -17,39 +17,22 @@ import {
   getOakPlankTopStyle,
   getSpinePhotoStyle,
 } from '../utils/materials';
+import {
+  APP_BG_PRESETS,
+  ShelfWallsByCategory,
+  WALL_PRESETS,
+  WallBackgroundStyle,
+  loadAppBackground,
+  loadDefaultShelfWall,
+  loadShelfWallOverrides,
+  resolveBackgroundStyle,
+  saveAppBackground,
+  saveDefaultShelfWall,
+  saveShelfWallOverrides,
+} from '../utils/backgrounds';
 
-interface ShelfWallStyle {
-  mode: 'preset' | 'custom-color' | 'photo';
-  presetId: string;
-  customColor?: string;
-  photoDataUrl?: string;
-}
-
-const SHELF_WALL_STORAGE_KEY = 'carnetier_shelf_wall_v1';
 const SHELF_WIDTH_STORAGE_KEY = 'carnetier_shelf_width_v1';
 const COMMANDS_COLLAPSED_STORAGE_KEY = 'carnetier_commands_collapsed_v1';
-
-const WALL_PRESETS: Array<{
-  id: string;
-  label: string;
-  bg: string;
-  swatch: string;
-  isDark: boolean;
-}> = [
-  { id: 'night-slate', label: 'Ardoise nuit', bg: '#2E3742', swatch: '#2E3742', isDark: true },
-  { id: 'warm-paper', label: 'Papier chaud', bg: '#FFF1ED', swatch: '#FFF1ED', isDark: false },
-  { id: 'sand-linen', label: 'Lin sable', bg: '#EFE4D4', swatch: '#EFE4D4', isDark: false },
-  { id: 'sage', label: 'Sauge douce', bg: '#D8E4DC', swatch: '#D8E4DC', isDark: false },
-  { id: 'slate-blue', label: 'Bleu ardoise', bg: '#DCE4EC', swatch: '#DCE4EC', isDark: false },
-  { id: 'terracotta', label: 'Terre douce', bg: '#F4D7CC', swatch: '#F4D7CC', isDark: false },
-  {
-    id: 'wood',
-    label: 'Lambris bois',
-    bg: 'repeating-linear-gradient(90deg, #9C704D 0px, #9C704D 44px, #855C3C 44px, #855C3C 46px, #A97D59 46px, #A97D59 90px, #855C3C 90px, #855C3C 92px)',
-    swatch: '#9C704D',
-    isDark: true,
-  },
-];
 
 interface BookshelfViewProps {
   notebooks: Notebook[];
@@ -124,26 +107,28 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
     }
   });
 
-  const [wallStyle, setWallStyle] = useState<ShelfWallStyle>(() => {
-    try {
-      const raw = localStorage.getItem(SHELF_WALL_STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw) as ShelfWallStyle;
-        if (parsed && parsed.mode) return parsed;
-      }
-    } catch {
-      // Ignore storage error
-    }
-    return { mode: 'preset', presetId: 'night-slate' };
-  });
+  const [wallStyle, setWallStyle] = useState<WallBackgroundStyle>(() =>
+    loadDefaultShelfWall()
+  );
+  const [shelfWallsByCategory, setShelfWallsByCategory] =
+    useState<ShelfWallsByCategory>(() => loadShelfWallOverrides());
+  const [appBgStyle, setAppBgStyle] = useState<WallBackgroundStyle>(() =>
+    loadAppBackground()
+  );
 
   const [showHeaderTools, setShowHeaderTools] = useState(false);
+  const [editingShelfWallCategory, setEditingShelfWallCategory] = useState<
+    string | null
+  >(null);
   const [appearanceNotebookId, setAppearanceNotebookId] = useState<string | null>(null);
   const [coverPhotoError, setCoverPhotoError] = useState<string | null>(null);
   const [wallError, setWallError] = useState<string | null>(null);
+  const [appBgError, setAppBgError] = useState<string | null>(null);
 
   const headerToolsRef = useRef<HTMLDivElement | null>(null);
   const wallFileInputRef = useRef<HTMLInputElement | null>(null);
+  const appBgFileInputRef = useRef<HTMLInputElement | null>(null);
+  const shelfWallPhotoTargetRef = useRef<string | null>(null);
   const coverPhotoInputRef = useRef<HTMLInputElement | null>(null);
 
   const [customShelfWidth, setCustomShelfWidth] = useState<number | null>(() => {
@@ -216,29 +201,102 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
     });
   };
 
-  const updateWallStyle = (next: ShelfWallStyle) => {
+  const updateWallStyle = (next: WallBackgroundStyle) => {
     setWallError(null);
     try {
-      localStorage.setItem(SHELF_WALL_STORAGE_KEY, JSON.stringify(next));
+      saveDefaultShelfWall(next);
       setWallStyle(next);
     } catch {
       setWallError("L'image est trop lourde pour le stockage local.");
     }
   };
 
+  const updateShelfCategoryWall = (
+    category: string,
+    next: WallBackgroundStyle | null
+  ) => {
+    setWallError(null);
+    const updated = { ...shelfWallsByCategory };
+    if (next === null) {
+      delete updated[category];
+    } else {
+      updated[category] = next;
+    }
+    try {
+      saveShelfWallOverrides(updated);
+      setShelfWallsByCategory(updated);
+    } catch {
+      setWallError("L'image est trop lourde pour le stockage local.");
+    }
+  };
+
+  const resetAllShelfWalls = () => {
+    setWallError(null);
+    try {
+      saveShelfWallOverrides({});
+      setShelfWallsByCategory({});
+    } catch {
+      setWallError('Impossible de réinitialiser les fonds.');
+    }
+  };
+
+  const updateAppBgStyle = (next: WallBackgroundStyle) => {
+    setAppBgError(null);
+    try {
+      saveAppBackground(next);
+      setAppBgStyle(next);
+    } catch {
+      setAppBgError("L'image est trop lourde pour le stockage local.");
+    }
+  };
+
+  const openWallPhotoPicker = (targetCategory: string | null) => {
+    shelfWallPhotoTargetRef.current = targetCategory;
+    wallFileInputRef.current?.click();
+  };
+
   const handleWallPhotoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    const targetCategory = shelfWallPhotoTargetRef.current;
+    shelfWallPhotoTargetRef.current = null;
+    if (!file) return;
+    try {
+      const dataUrl = await compressImageFileToDataUrl(file, 1200, 0.8);
+      if (targetCategory) {
+        const current = shelfWallsByCategory[targetCategory] || wallStyle;
+        updateShelfCategoryWall(targetCategory, {
+          mode: 'photo',
+          presetId: current.presetId,
+          photoDataUrl: dataUrl,
+        });
+      } else {
+        updateWallStyle({
+          mode: 'photo',
+          presetId: wallStyle.presetId,
+          photoDataUrl: dataUrl,
+        });
+      }
+    } catch {
+      setWallError('Impossible de charger cette photo.');
+    }
+  };
+
+  const handleAppBgPhotoChange = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
     try {
-      const dataUrl = await compressImageFileToDataUrl(file, 1200, 0.8);
-      updateWallStyle({
+      const dataUrl = await compressImageFileToDataUrl(file, 1400, 0.8);
+      updateAppBgStyle({
         mode: 'photo',
-        presetId: wallStyle.presetId,
+        presetId: appBgStyle.presetId,
         photoDataUrl: dataUrl,
       });
     } catch {
-      setWallError('Impossible de charger cette photo.');
+      setAppBgError('Impossible de charger cette photo.');
     }
   };
 
@@ -268,25 +326,21 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
     }
   };
 
-  const activeWallPreset =
-    WALL_PRESETS.find((p) => p.id === wallStyle.presetId) || WALL_PRESETS[0];
-  const isDarkWall =
-    wallStyle.mode === 'photo'
-      ? true
-      : wallStyle.mode === 'custom-color'
-        ? false
-        : activeWallPreset.isDark;
+  const getWallStyleForCategory = (category?: string): WallBackgroundStyle =>
+    (category && shelfWallsByCategory[category]) || wallStyle;
 
-  const shelfWallCss: React.CSSProperties =
-    wallStyle.mode === 'photo' && wallStyle.photoDataUrl
-      ? {
-          backgroundImage: `linear-gradient(rgba(20, 14, 12, 0.14), rgba(20, 14, 12, 0.24)), url(${wallStyle.photoDataUrl})`,
-          backgroundSize: 'cover',
-          backgroundPosition: 'center',
-        }
-      : wallStyle.mode === 'custom-color' && wallStyle.customColor
-        ? { backgroundColor: wallStyle.customColor }
-        : { background: activeWallPreset.bg };
+  const getResolvedWallForCategory = (category?: string) =>
+    resolveBackgroundStyle(
+      getWallStyleForCategory(category),
+      WALL_PRESETS,
+      'night-slate'
+    );
+
+  const appBgResolved = resolveBackgroundStyle(
+    appBgStyle,
+    APP_BG_PRESETS,
+    'paper-rose'
+  );
 
   useEffect(() => {
     if (!showHeaderTools) return;
@@ -846,12 +900,22 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
   const activePoolIds = activeShelfNotebooks.map((n) => n.id);
 
   return (
-    <div className="min-h-screen flex flex-col bg-light-surface text-light-on-surface">
+    <div
+      style={appBgResolved.css}
+      className="min-h-screen flex flex-col text-light-on-surface transition-[background] duration-150"
+    >
       <input
         ref={wallFileInputRef}
         type="file"
         accept="image/*"
         onChange={handleWallPhotoChange}
+        className="hidden"
+      />
+      <input
+        ref={appBgFileInputRef}
+        type="file"
+        accept="image/*"
+        onChange={handleAppBgPhotoChange}
         className="hidden"
       />
       <input
@@ -863,7 +927,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
       />
 
       {/* Unified Top Header (Images 2 & 3 — Zero duplicate commands) */}
-      <header className="sticky top-0 z-20 bg-light-surface border-b border-light-outline-variant px-3 sm:px-6 py-2 sm:py-2.5">
+      <header className="sticky top-0 z-20 bg-light-surface/95 backdrop-blur-xs border-b border-light-outline-variant px-3 sm:px-6 py-2 sm:py-2.5">
         <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-2 sm:gap-4">
           <div className="flex items-center gap-2 sm:gap-2.5">
             <div className="w-8 h-8 rounded-md bg-light-primary text-light-on-primary flex items-center justify-center shadow-xs shrink-0">
@@ -955,10 +1019,10 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
               </button>
 
               {showHeaderTools && (
-                <div className="absolute right-0 top-11 z-50 w-72 rounded-xl bg-light-surface-container-lowest border border-light-outline-variant shadow-xl p-3.5 flex flex-col gap-3">
+                <div className="absolute right-0 top-11 z-50 w-76 max-w-[calc(100vw-24px)] rounded-xl bg-light-surface-container-lowest border border-light-outline-variant shadow-xl p-3.5 flex flex-col gap-3 max-h-[82vh] overflow-y-auto">
                   <div className="flex items-center justify-between">
                     <span className="font-headline text-title-sm text-light-on-surface">
-                      Réglages
+                      Réglages &amp; Apparence
                     </span>
                     <button
                       type="button"
@@ -970,9 +1034,84 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                     </button>
                   </div>
 
+                  {/* Fond de l'application */}
                   <div className="flex flex-col gap-1.5">
                     <span className="font-label text-label-sm text-light-on-surface-variant">
-                      Fond du mur
+                      Fond de l&apos;application
+                    </span>
+                    <div className="grid grid-cols-6 gap-1.5">
+                      {APP_BG_PRESETS.map((preset) => {
+                        const selected =
+                          appBgStyle.mode === 'preset' &&
+                          appBgStyle.presetId === preset.id;
+                        return (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            onClick={() =>
+                              updateAppBgStyle({ mode: 'preset', presetId: preset.id })
+                            }
+                            title={preset.label}
+                            aria-label={preset.label}
+                            style={{ backgroundColor: preset.swatch }}
+                            className={`w-7 h-7 rounded-full border border-light-outline-variant transition-transform ${
+                              selected
+                                ? 'ring-2 ring-light-primary ring-offset-1 scale-105'
+                                : 'hover:scale-105'
+                            }`}
+                          />
+                        );
+                      })}
+                    </div>
+                    <div className="flex items-center justify-between gap-2 pt-1">
+                      <label className="inline-flex items-center gap-1.5 font-label text-label-sm text-light-on-surface cursor-pointer">
+                        <input
+                          type="color"
+                          value={appBgStyle.customColor || '#FFF8F6'}
+                          onChange={(e) =>
+                            updateAppBgStyle({
+                              mode: 'custom-color',
+                              presetId: appBgStyle.presetId,
+                              customColor: e.target.value,
+                            })
+                          }
+                          className="w-6 h-6 rounded border border-light-outline-variant cursor-pointer bg-transparent p-0"
+                        />
+                        <span>Couleur</span>
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => appBgFileInputRef.current?.click()}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-light-surface-container text-light-on-surface hover:bg-light-surface-container-high font-label text-label-sm"
+                      >
+                        <span className="material-symbols-outlined text-[15px] text-light-primary">
+                          add_photo_alternate
+                        </span>
+                        <span>Photo...</span>
+                      </button>
+                    </div>
+                    {appBgStyle.mode === 'photo' && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateAppBgStyle({ mode: 'preset', presetId: 'paper-rose' })
+                        }
+                        className="w-full py-1 rounded-full border border-light-outline-variant text-light-error hover:bg-light-surface-container font-label text-xs"
+                      >
+                        Retirer la photo de fond
+                      </button>
+                    )}
+                    {appBgError && (
+                      <p className="font-body text-xs text-light-error">{appBgError}</p>
+                    )}
+                  </div>
+
+                  <div className="h-px bg-light-outline-variant/60" />
+
+                  {/* Fond par défaut des étagères */}
+                  <div className="flex flex-col gap-1.5">
+                    <span className="font-label text-label-sm text-light-on-surface-variant">
+                      Fond des étagères (par défaut)
                     </span>
                     <div className="grid grid-cols-7 gap-1.5">
                       {WALL_PRESETS.map((preset) => {
@@ -1016,7 +1155,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                       </label>
                       <button
                         type="button"
-                        onClick={() => wallFileInputRef.current?.click()}
+                        onClick={() => openWallPhotoPicker(null)}
                         className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-light-surface-container text-light-on-surface hover:bg-light-surface-container-high font-label text-label-sm"
                       >
                         <span className="material-symbols-outlined text-[15px] text-light-primary">
@@ -1033,7 +1172,16 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                         }
                         className="w-full py-1 rounded-full border border-light-outline-variant text-light-error hover:bg-light-surface-container font-label text-xs"
                       >
-                        Retirer la photo de fond
+                        Retirer la photo par défaut
+                      </button>
+                    )}
+                    {Object.keys(shelfWallsByCategory).length > 0 && (
+                      <button
+                        type="button"
+                        onClick={resetAllShelfWalls}
+                        className="w-full py-1 rounded-full border border-light-outline-variant text-light-on-surface-variant hover:border-light-primary hover:text-light-primary font-label text-xs"
+                      >
+                        Uniformiser toutes les étagères
                       </button>
                     )}
                     {wallError && (
@@ -1135,13 +1283,15 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                 {shelfGroups.map(({ category, items }) => {
                   const poolIds = items.map((n) => n.id);
                   const canDeleteShelf = categories.includes(category);
+                  const shelfResolved = getResolvedWallForCategory(category);
+                  const hasCustomShelfWall = Boolean(shelfWallsByCategory[category]);
                   return (
                     <div
                       key={category}
                       className="flex flex-col min-w-0"
                     >
                       <div
-                        style={shelfWallCss}
+                        style={shelfResolved.css}
                         className="relative pt-5 sm:pt-6 px-3 rounded-t-xl border-x border-t border-light-outline-variant overflow-x-auto"
                       >
                         <div className="flex items-end justify-start gap-[3px] pb-0.5 min-w-max">
@@ -1160,7 +1310,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                             aria-label={`Poser un nouveau carnet sur ${category}`}
                             title={`Poser un nouveau carnet sur « ${category} »`}
                             className={`ml-1 flex flex-col items-center justify-center w-11 sm:w-14 h-44 sm:h-52 rounded-t-[6px] border-2 border-dashed transition-colors shrink-0 ${
-                              isDarkWall
+                              shelfResolved.isDark
                                 ? 'border-white/40 text-white/85 bg-black/10 hover:border-white hover:bg-black/20'
                                 : 'border-light-outline-variant text-light-on-surface-variant bg-white/25 hover:border-light-primary hover:text-light-primary hover:bg-light-surface-container-lowest'
                             }`}
@@ -1184,7 +1334,25 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                         />
                         {/* Centered Category Label Pill on Oak Plank */}
                         <div className="relative -mt-4 flex justify-center pointer-events-none">
-                          <div className="group pointer-events-auto inline-flex items-center gap-1 px-3.5 py-0.5 rounded-full bg-light-surface-container-lowest/95 border border-light-outline-variant shadow-xs">
+                          <div className="group pointer-events-auto inline-flex items-center gap-1 px-3 py-0.5 rounded-full bg-light-surface-container-lowest/95 border border-light-outline-variant shadow-xs">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setWallError(null);
+                                setEditingShelfWallCategory(category);
+                              }}
+                              aria-label={`Personnaliser le fond de l'étagère ${category}`}
+                              title={`Fond de l'étagère « ${category} »`}
+                              className={`w-4 h-4 -ml-0.5 rounded-full inline-flex items-center justify-center transition-opacity ${
+                                hasCustomShelfWall
+                                  ? 'text-light-primary opacity-95'
+                                  : 'text-light-on-surface-variant opacity-55 group-hover:opacity-100 hover:text-light-primary'
+                              }`}
+                            >
+                              <span className="material-symbols-outlined text-[13px]">
+                                wallpaper
+                              </span>
+                            </button>
                             <span className="font-label text-label-sm text-light-on-surface whitespace-nowrap">
                               {category}
                             </span>
@@ -1213,11 +1381,21 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
             /* =====================================================
              * STATE C: SELECTED / OPEN NOTEBOOK WORKSPACE (Image 3)
              * ===================================================*/
+            (() => {
+              const activeShelfCategory = activeNotebook.category || 'Autres carnets';
+              const activeShelfResolved = getResolvedWallForCategory(
+                activeNotebook.category
+              );
+              const hasCustomActiveShelfWall = Boolean(
+                activeNotebook.category &&
+                  shelfWallsByCategory[activeNotebook.category]
+              );
+              return (
             <>
               {/* Active Notebook's Resizable Shelf */}
               <section
                 ref={shelfSectionRef}
-                aria-label={`Étagère ${activeNotebook.category || 'des carnets'}`}
+                aria-label={`Étagère ${activeShelfCategory}`}
                 style={
                   customShelfWidth !== null
                     ? { width: `${customShelfWidth}px`, maxWidth: '100%' }
@@ -1229,7 +1407,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
               >
                 <div className="relative">
                   <div
-                    style={shelfWallCss}
+                    style={activeShelfResolved.css}
                     className="relative pt-5 sm:pt-7 px-3 pr-4 rounded-t-xl border-x border-t border-light-outline-variant overflow-x-auto transition-[background-color] duration-150"
                   >
                     <div className="flex items-end justify-start gap-[3px] pb-0.5 min-w-max">
@@ -1243,7 +1421,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                         aria-label="Poser un nouveau carnet"
                         title={`Poser un nouveau carnet sur « ${activeNotebook.category} »`}
                         className={`ml-1.5 flex flex-col items-center justify-center w-11 sm:w-14 h-44 sm:h-52 rounded-t-[6px] border-2 border-dashed transition-colors shrink-0 ${
-                          isDarkWall
+                          activeShelfResolved.isDark
                             ? 'border-white/45 text-white/90 bg-black/15 hover:border-white hover:bg-black/25'
                             : 'border-light-outline-variant text-light-on-surface-variant bg-white/30 hover:border-light-primary hover:text-light-primary hover:bg-light-surface-container-lowest'
                         }`}
@@ -1291,9 +1469,29 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                   />
                   {activeNotebook.category && (
                     <div className="relative -mt-3.5 flex justify-center pointer-events-none">
-                      <span className="px-3 py-0.5 rounded-full bg-light-surface-container-lowest/95 border border-light-outline-variant font-label text-label-sm text-light-on-surface shadow-xs">
-                        {activeNotebook.category}
-                      </span>
+                      <div className="group pointer-events-auto inline-flex items-center gap-1 px-3 py-0.5 rounded-full bg-light-surface-container-lowest/95 border border-light-outline-variant shadow-xs">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setWallError(null);
+                            setEditingShelfWallCategory(activeNotebook.category);
+                          }}
+                          aria-label={`Personnaliser le fond de l'étagère ${activeNotebook.category}`}
+                          title={`Fond de l'étagère « ${activeNotebook.category} »`}
+                          className={`w-4 h-4 -ml-0.5 rounded-full inline-flex items-center justify-center transition-opacity ${
+                            hasCustomActiveShelfWall
+                              ? 'text-light-primary opacity-95'
+                              : 'text-light-on-surface-variant opacity-55 group-hover:opacity-100 hover:text-light-primary'
+                          }`}
+                        >
+                          <span className="material-symbols-outlined text-[13px]">
+                            wallpaper
+                          </span>
+                        </button>
+                        <span className="font-label text-label-sm text-light-on-surface">
+                          {activeNotebook.category}
+                        </span>
+                      </div>
                     </div>
                   )}
                 </div>
@@ -1512,7 +1710,11 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                       <h2
                         onClick={() => startRenamingNotebook(activeNotebook)}
                         title="Cliquer pour renommer ce carnet"
-                        className="font-headline text-headline-md text-light-on-surface truncate cursor-pointer hover:text-light-primary transition-colors"
+                        className={`font-headline text-headline-md truncate cursor-pointer transition-colors ${
+                          appBgResolved.isDark
+                            ? 'text-white hover:text-light-inverse-primary drop-shadow-xs'
+                            : 'text-light-on-surface hover:text-light-primary'
+                        }`}
                       >
                         {activeNotebook.title}
                       </h2>
@@ -1522,7 +1724,11 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                         onClick={() => startRenamingNotebook(activeNotebook)}
                         title="Renommer ce carnet"
                         aria-label="Renommer ce carnet"
-                        className="inline-flex items-center justify-center w-7 h-7 rounded-full text-light-on-surface-variant hover:text-light-primary hover:bg-light-surface-container transition-colors shrink-0"
+                        className={`inline-flex items-center justify-center w-7 h-7 rounded-full transition-colors shrink-0 ${
+                          appBgResolved.isDark
+                            ? 'text-white/80 hover:text-white hover:bg-white/10'
+                            : 'text-light-on-surface-variant hover:text-light-primary hover:bg-light-surface-container'
+                        }`}
                       >
                         <span className="material-symbols-outlined text-[17px]">
                           edit
@@ -1531,7 +1737,13 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                     </div>
                   )}
 
-                  <p className="font-mono text-mono-sm text-light-on-surface-variant tabular-nums pl-10">
+                  <p
+                    className={`font-mono text-mono-sm tabular-nums pl-10 ${
+                      appBgResolved.isDark
+                        ? 'text-white/80'
+                        : 'text-light-on-surface-variant'
+                    }`}
+                  >
                     {activeNotebook.pages.length}{' '}
                     {activeNotebook.pages.length > 1 ? 'pages' : 'page'} ·{' '}
                     {activeNotebook.updatedAtLabel}
@@ -1782,11 +1994,142 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                 </div>
               </section>
             </>
+              );
+            })()
           )}
         </div>
       </main>
 
       {renderNewShelfModal()}
+
+      {/* Per-Shelf Background Dialog */}
+      {editingShelfWallCategory !== null && (() => {
+        const currentStyle = getWallStyleForCategory(editingShelfWallCategory);
+        const hasOverride = Boolean(shelfWallsByCategory[editingShelfWallCategory]);
+        return (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center px-4 bg-light-surface-dim/75 backdrop-blur-xs"
+            onClick={() => setEditingShelfWallCategory(null)}
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="shelf-bg-modal-title"
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-sm rounded-xl bg-light-surface-container-lowest border border-light-outline-variant shadow-xl p-5 flex flex-col gap-4"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <h2
+                    id="shelf-bg-modal-title"
+                    className="font-headline text-title-lg text-light-on-surface truncate"
+                  >
+                    Fond · {editingShelfWallCategory}
+                  </h2>
+                  <p className="font-body text-xs text-light-on-surface-variant">
+                    Choisissez un fond propre à cette étagère.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setEditingShelfWallCategory(null)}
+                  aria-label="Fermer"
+                  className="w-8 h-8 rounded-full inline-flex items-center justify-center text-light-on-surface-variant hover:bg-light-surface-container shrink-0"
+                >
+                  <span className="material-symbols-outlined text-[18px]">close</span>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-7 gap-2">
+                {WALL_PRESETS.map((preset) => {
+                  const selected =
+                    currentStyle.mode === 'preset' &&
+                    currentStyle.presetId === preset.id;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() =>
+                        updateShelfCategoryWall(editingShelfWallCategory, {
+                          mode: 'preset',
+                          presetId: preset.id,
+                        })
+                      }
+                      title={preset.label}
+                      aria-label={preset.label}
+                      style={{ backgroundColor: preset.swatch }}
+                      className={`w-8 h-8 rounded-full border border-light-outline-variant transition-transform ${
+                        selected
+                          ? 'ring-2 ring-light-primary ring-offset-2 scale-105'
+                          : 'hover:scale-105'
+                      }`}
+                    />
+                  );
+                })}
+              </div>
+
+              <div className="flex items-center justify-between gap-2 pt-1">
+                <label className="inline-flex items-center gap-2 font-label text-label-sm text-light-on-surface cursor-pointer">
+                  <input
+                    type="color"
+                    value={currentStyle.customColor || '#2E3742'}
+                    onChange={(e) =>
+                      updateShelfCategoryWall(editingShelfWallCategory, {
+                        mode: 'custom-color',
+                        presetId: currentStyle.presetId,
+                        customColor: e.target.value,
+                      })
+                    }
+                    className="w-7 h-7 rounded border border-light-outline-variant cursor-pointer bg-transparent p-0"
+                  />
+                  <span>Couleur libre</span>
+                </label>
+
+                <button
+                  type="button"
+                  onClick={() => openWallPhotoPicker(editingShelfWallCategory)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-light-surface-container text-light-on-surface hover:bg-light-surface-container-high font-label text-label-sm"
+                >
+                  <span className="material-symbols-outlined text-[16px] text-light-primary">
+                    add_photo_alternate
+                  </span>
+                  <span>Photo...</span>
+                </button>
+              </div>
+
+              {wallError && (
+                <p className="font-body text-xs text-light-error">{wallError}</p>
+              )}
+
+              <div className="flex items-center justify-between gap-2 pt-2 border-t border-light-outline-variant/60">
+                {hasOverride ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateShelfCategoryWall(editingShelfWallCategory, null)
+                    }
+                    className="h-9 px-3.5 rounded-full border border-light-outline-variant text-light-on-surface-variant hover:border-light-primary hover:text-light-primary font-label text-xs"
+                  >
+                    Fond par défaut
+                  </button>
+                ) : (
+                  <span className="font-mono text-[11px] text-light-on-surface-variant">
+                    Utilise le fond par défaut
+                  </span>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setEditingShelfWallCategory(null)}
+                  className="h-9 px-5 rounded-full bg-light-primary text-light-on-primary hover:bg-light-primary-container font-label text-label-sm"
+                >
+                  Valider
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Confirm Delete Notebook Modal */}
       {notebookPendingDelete && (

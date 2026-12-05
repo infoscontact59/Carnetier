@@ -51,9 +51,9 @@ const GUIDE_CHAPTERS: GuideChapter[] = [
       },
       {
         icon: 'palette',
-        title: 'Reliures photo, fond du mur et sauvegarde',
+        title: 'Reliures, fond par étagère et fond de l’appli',
         description:
-          'L’icône palette dans Principales commandes personnalise la reliure d’un carnet (couleur, Cuir, Lin, Toile, Kraft ou photo personnelle). L’icône Réglages en haut change le fond du mur, la sauvegarde ou l’installation.',
+          'L’icône palette dans Principales commandes personnalise la reliure d’un carnet (matière photo ou photo personnelle). Cliquez sur l’icône image sous chaque étagère pour lui donner son propre fond, et ouvrez Réglages en haut pour choisir le fond de l’application.',
       },
     ],
   },
