@@ -430,17 +430,6 @@ export const DocumentEditorView: React.FC<DocumentEditorViewProps> = ({
                         edit
                       </span>
                     </button>
-                    <button
-                      type="button"
-                      onClick={onBackToShelf}
-                      aria-label="Fermer le carnet"
-                      title="Fermer le carnet"
-                      className="w-6 h-6 rounded-full inline-flex items-center justify-center text-light-on-surface-variant hover:text-light-error hover:bg-light-surface-container shrink-0"
-                    >
-                      <span className="material-symbols-outlined text-[16px]">
-                        close
-                      </span>
-                    </button>
                   </div>
                 )}
                 <div className="flex items-center gap-1">
@@ -633,36 +622,6 @@ export const DocumentEditorView: React.FC<DocumentEditorViewProps> = ({
                       mail
                     </span>
                     <span>Envoyer par e-mail</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleExportDoc}
-                    className="w-full px-3 py-2.5 rounded-lg text-left hover:bg-light-surface-container flex items-center gap-2.5 font-body text-body-md text-light-on-surface"
-                  >
-                    <span className="material-symbols-outlined text-[19px] text-light-tertiary">
-                      description
-                    </span>
-                    <span>Télécharger en .doc (Word)</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleExportPdf}
-                    className="w-full px-3 py-2.5 rounded-lg text-left hover:bg-light-surface-container flex items-center gap-2.5 font-body text-body-md text-light-on-surface"
-                  >
-                    <span className="material-symbols-outlined text-[19px] text-light-primary">
-                      picture_as_pdf
-                    </span>
-                    <span>Télécharger en PDF (.pdf)</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handlePrint}
-                    className="w-full px-3 py-2.5 rounded-lg text-left hover:bg-light-surface-container flex items-center gap-2.5 font-body text-body-md text-light-on-surface"
-                  >
-                    <span className="material-symbols-outlined text-[19px] text-light-on-surface-variant">
-                      print
-                    </span>
-                    <span>Imprimer</span>
                   </button>
                   <button
                     type="button"
@@ -1139,30 +1098,6 @@ export const DocumentEditorView: React.FC<DocumentEditorViewProps> = ({
             className="w-8 h-8 rounded-full hover:bg-light-surface-container disabled:opacity-35 inline-flex items-center justify-center shrink-0"
           >
             <span className="material-symbols-outlined text-[18px]">redo</span>
-          </button>
-
-          <div className="w-px h-5 bg-light-outline-variant mx-0.5 shrink-0" />
-
-          <button
-            type="button"
-            onClick={handleExportPdf}
-            aria-label="Télécharger en PDF"
-            title="Télécharger en PDF (.pdf)"
-            className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-light-surface-container text-light-primary border border-light-outline-variant hover:border-light-primary shrink-0"
-          >
-            <span className="material-symbols-outlined text-[17px]">
-              picture_as_pdf
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleExportDoc}
-            aria-label="Télécharger en Word (.doc)"
-            title="Télécharger en Word (.doc)"
-            className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-light-primary text-light-on-primary hover:bg-light-primary-container shrink-0"
-          >
-            <span className="material-symbols-outlined text-[17px]">download</span>
           </button>
         </div>
       </div>

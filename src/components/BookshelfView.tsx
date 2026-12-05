@@ -27,6 +27,7 @@ interface ShelfWallStyle {
 
 const SHELF_WALL_STORAGE_KEY = 'carnetier_shelf_wall_v1';
 const SHELF_WIDTH_STORAGE_KEY = 'carnetier_shelf_width_v1';
+const COMMANDS_COLLAPSED_STORAGE_KEY = 'carnetier_commands_collapsed_v1';
 
 const WALL_PRESETS: Array<{
   id: string;
@@ -35,6 +36,7 @@ const WALL_PRESETS: Array<{
   swatch: string;
   isDark: boolean;
 }> = [
+  { id: 'night-slate', label: 'Ardoise nuit', bg: '#2E3742', swatch: '#2E3742', isDark: true },
   { id: 'warm-paper', label: 'Papier chaud', bg: '#FFF1ED', swatch: '#FFF1ED', isDark: false },
   { id: 'sand-linen', label: 'Lin sable', bg: '#EFE4D4', swatch: '#EFE4D4', isDark: false },
   { id: 'sage', label: 'Sauge douce', bg: '#D8E4DC', swatch: '#D8E4DC', isDark: false },
@@ -47,16 +49,13 @@ const WALL_PRESETS: Array<{
     swatch: '#9C704D',
     isDark: true,
   },
-  { id: 'night-slate', label: 'Ardoise nuit', bg: '#2E3742', swatch: '#2E3742', isDark: true },
 ];
 
 interface BookshelfViewProps {
   notebooks: Notebook[];
   categories: string[];
   selectedNotebookId: string;
-  activeFilter: 'all' | ShelfCategory;
   searchQuery: string;
-  onSelectFilter: (filter: 'all' | ShelfCategory) => void;
   onAddCategory: (name: string) => void;
   onDeleteCategory: (
     name: string,
@@ -68,7 +67,7 @@ interface BookshelfViewProps {
   onSelectPageInNotebook: (notebookId: string, pageId: string) => void;
   onToggleChecklistItem: (notebookId: string, pageId: string, itemId: string) => void;
   onOpenNotebook: (notebookId: string, mode?: NotebookMode, pageId?: string) => void;
-  onOpenNewModal: () => void;
+  onOpenNewModal: (defaultCategory?: ShelfCategory) => void;
   onOpenBackupModal: () => void;
   onOpenGuideModal: () => void;
   onAddPage: (notebookId: string) => void;
@@ -91,9 +90,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
   notebooks,
   categories,
   selectedNotebookId,
-  activeFilter,
   searchQuery,
-  onSelectFilter,
   onAddCategory,
   onDeleteCategory,
   onSearchChange,
@@ -116,15 +113,17 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
   const [targetMoveShelf, setTargetMoveShelf] = useState<string>('');
   const [editingNotebookId, setEditingNotebookId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
-  const [addingShelf, setAddingShelf] = useState(false);
+  const [showNewShelfModal, setShowNewShelfModal] = useState(false);
   const [newShelfName, setNewShelfName] = useState('');
-  const [miniShelfMode, setMiniShelfMode] = useState<boolean>(() => {
+
+  const [commandsCollapsed, setCommandsCollapsed] = useState<boolean>(() => {
     try {
-      return localStorage.getItem('carnetier_mini_shelf_v1') === 'true';
+      return localStorage.getItem(COMMANDS_COLLAPSED_STORAGE_KEY) === 'true';
     } catch {
       return false;
     }
   });
+
   const [wallStyle, setWallStyle] = useState<ShelfWallStyle>(() => {
     try {
       const raw = localStorage.getItem(SHELF_WALL_STORAGE_KEY);
@@ -135,14 +134,14 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
     } catch {
       // Ignore storage error
     }
-    return { mode: 'preset', presetId: 'warm-paper' };
+    return { mode: 'preset', presetId: 'night-slate' };
   });
-  const [showWallPopover, setShowWallPopover] = useState(false);
+
   const [showHeaderTools, setShowHeaderTools] = useState(false);
   const [appearanceNotebookId, setAppearanceNotebookId] = useState<string | null>(null);
   const [coverPhotoError, setCoverPhotoError] = useState<string | null>(null);
   const [wallError, setWallError] = useState<string | null>(null);
-  const wallPopoverRef = useRef<HTMLDivElement | null>(null);
+
   const headerToolsRef = useRef<HTMLDivElement | null>(null);
   const wallFileInputRef = useRef<HTMLInputElement | null>(null);
   const coverPhotoInputRef = useRef<HTMLInputElement | null>(null);
@@ -152,7 +151,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
       const raw = localStorage.getItem(SHELF_WIDTH_STORAGE_KEY);
       if (!raw) return null;
       const val = Number(raw);
-      return Number.isFinite(val) && val >= 120 ? val : null;
+      return Number.isFinite(val) && val >= 160 ? val : null;
     } catch {
       return null;
     }
@@ -175,6 +174,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
   const [dragTranslateX, setDragTranslateX] = useState<number>(0);
   const [dropTargetNbId, setDropTargetNbId] = useState<string | null>(null);
   const [draggedWidth, setDraggedWidth] = useState<number>(64);
+  const [draggingPoolIds, setDraggingPoolIds] = useState<string[]>([]);
 
   const spineRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const suppressNextClickRef = useRef(false);
@@ -183,6 +183,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
 
   const pointerDragRef = useRef<{
     nbId: string;
+    poolIds: string[];
     startX: number;
     startY: number;
     isDragging: boolean;
@@ -203,11 +204,11 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
     setEditingNotebookId(null);
   };
 
-  const toggleMiniShelfMode = () => {
-    setMiniShelfMode((prev) => {
+  const toggleCommandsCollapsed = () => {
+    setCommandsCollapsed((prev) => {
       const next = !prev;
       try {
-        localStorage.setItem('carnetier_mini_shelf_v1', String(next));
+        localStorage.setItem(COMMANDS_COLLAPSED_STORAGE_KEY, String(next));
       } catch {
         // Ignore storage errors
       }
@@ -237,7 +238,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
         photoDataUrl: dataUrl,
       });
     } catch {
-      setWallError("Impossible de charger cette photo.");
+      setWallError('Impossible de charger cette photo.');
     }
   };
 
@@ -254,7 +255,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
         coverPhotoDataUrl: dataUrl,
       });
     } catch {
-      setCoverPhotoError("Impossible de charger cette photo.");
+      setCoverPhotoError('Impossible de charger cette photo.');
     }
   };
 
@@ -262,23 +263,6 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
     setCustomShelfWidth(null);
     try {
       localStorage.removeItem(SHELF_WIDTH_STORAGE_KEY);
-    } catch {
-      // Ignore storage error
-    }
-  };
-
-  const adjustShelfWidth = (delta: number) => {
-    const rect = shelfSectionRef.current?.getBoundingClientRect();
-    const parentRect = shelfSectionRef.current?.parentElement?.getBoundingClientRect();
-    const currentWidth = Math.round(customShelfWidth ?? rect?.width ?? 280);
-    const maxWidth = Math.max(
-      240,
-      Math.round((parentRect?.width ?? window.innerWidth - 32) - 4)
-    );
-    const next = Math.round(Math.min(maxWidth, Math.max(120, currentWidth + delta)));
-    setCustomShelfWidth(next);
-    try {
-      localStorage.setItem(SHELF_WIDTH_STORAGE_KEY, String(next));
     } catch {
       // Ignore storage error
     }
@@ -305,17 +289,9 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
         : { background: activeWallPreset.bg };
 
   useEffect(() => {
-    if (!showWallPopover && !showHeaderTools) return;
+    if (!showHeaderTools) return;
     const handleOutside = (e: PointerEvent) => {
       if (
-        showWallPopover &&
-        wallPopoverRef.current &&
-        !wallPopoverRef.current.contains(e.target as Node)
-      ) {
-        setShowWallPopover(false);
-      }
-      if (
-        showHeaderTools &&
         headerToolsRef.current &&
         !headerToolsRef.current.contains(e.target as Node)
       ) {
@@ -324,13 +300,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
     };
     window.addEventListener('pointerdown', handleOutside);
     return () => window.removeEventListener('pointerdown', handleOutside);
-  }, [showWallPopover, showHeaderTools]);
-
-  useEffect(() => {
-    if (!selectedNotebookId) {
-      setShowHeaderTools(false);
-    }
-  }, [selectedNotebookId]);
+  }, [showHeaderTools]);
 
   useEffect(() => {
     if (!isResizingShelf) return;
@@ -340,7 +310,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
       if (!st) return;
       e.preventDefault();
       const next = Math.round(
-        Math.min(st.maxWidth, Math.max(120, st.origWidth + (e.clientX - st.startX)))
+        Math.min(st.maxWidth, Math.max(180, st.origWidth + (e.clientX - st.startX)))
       );
       st.currentWidth = next;
       setCustomShelfWidth(next);
@@ -383,7 +353,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
     const origWidth = Math.round(rect?.width ?? 340);
     const maxWidth = Math.max(
       origWidth,
-      Math.round((parentRect?.width ?? window.innerWidth - 32) - 8)
+      Math.round((parentRect?.width ?? window.innerWidth - 32) - 4)
     );
     shelfResizeRef.current = {
       startX: e.clientX,
@@ -395,36 +365,37 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
     setIsResizingShelf(true);
   };
 
-  const filteredNotebooks = useMemo(() => {
-    return notebooks.filter((nb) => {
-      const matchesCategory = activeFilter === 'all' || nb.category === activeFilter;
-      if (!matchesCategory) return false;
-      if (!normalizedQuery) return true;
-      const inTitle = nb.title.toLowerCase().includes(normalizedQuery);
-      const inPages = nb.pages.some(
-        (p) =>
-          p.title.toLowerCase().includes(normalizedQuery) ||
-          p.body.toLowerCase().includes(normalizedQuery) ||
-          p.tags.some((t) => t.toLowerCase().includes(normalizedQuery)) ||
-          (p.stickies &&
-            p.stickies.some(
-              (st) =>
-                st.title.toLowerCase().includes(normalizedQuery) ||
-                st.body.toLowerCase().includes(normalizedQuery)
-            ))
-      );
-      return inTitle || inPages;
-    });
-  }, [notebooks, activeFilter, normalizedQuery]);
+  const matchesSearch = (nb: Notebook): boolean => {
+    if (!normalizedQuery) return true;
+    const inTitle = nb.title.toLowerCase().includes(normalizedQuery);
+    if (inTitle) return true;
+    return nb.pages.some(
+      (p) =>
+        p.title.toLowerCase().includes(normalizedQuery) ||
+        p.body.toLowerCase().includes(normalizedQuery) ||
+        p.tags.some((t) => t.toLowerCase().includes(normalizedQuery)) ||
+        (p.stickies &&
+          p.stickies.some(
+            (st) =>
+              st.title.toLowerCase().includes(normalizedQuery) ||
+              st.body.toLowerCase().includes(normalizedQuery)
+          ))
+    );
+  };
 
   const activeNotebook = useMemo(() => {
     if (!selectedNotebookId) return null;
-    return (
-      filteredNotebooks.find((n) => n.id === selectedNotebookId) ||
-      filteredNotebooks[0] ||
-      null
+    return notebooks.find((n) => n.id === selectedNotebookId) || null;
+  }, [notebooks, selectedNotebookId]);
+
+  const activeShelfNotebooks = useMemo(() => {
+    if (!activeNotebook) return [];
+    return notebooks.filter(
+      (nb) =>
+        nb.category === activeNotebook.category &&
+        (nb.id === activeNotebook.id || matchesSearch(nb))
     );
-  }, [filteredNotebooks, selectedNotebookId]);
+  }, [notebooks, activeNotebook, normalizedQuery]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const activePage = useMemo(() => {
     if (!activeNotebook) return null;
@@ -449,6 +420,30 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
     return list.slice(0, 6);
   }, [activeNotebook, normalizedQuery]);
 
+  // All shelves to display in Multi-Shelf Overview (Image 2)
+  const shelfGroups = useMemo(() => {
+    const knownCats = [...categories];
+    for (const nb of notebooks) {
+      if (nb.category && !knownCats.includes(nb.category)) {
+        knownCats.push(nb.category);
+      }
+    }
+    const groups = knownCats.map((cat) => ({
+      category: cat,
+      items: notebooks.filter((nb) => nb.category === cat && matchesSearch(nb)),
+    }));
+    const uncategorized = notebooks.filter(
+      (nb) => !nb.category && matchesSearch(nb)
+    );
+    if (uncategorized.length > 0) {
+      groups.push({ category: 'Autres carnets', items: uncategorized });
+    }
+    if (normalizedQuery) {
+      return groups.filter((g) => g.items.length > 0);
+    }
+    return groups;
+  }, [categories, notebooks, normalizedQuery]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const getSpineDimensions = (nb: Notebook) => {
     const heightMap = {
       sm: 'h-48 sm:h-56',
@@ -468,9 +463,8 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
     const clean = newShelfName.trim();
     if (!clean) return;
     onAddCategory(clean);
-    onSelectFilter(clean);
     setNewShelfName('');
-    setAddingShelf(false);
+    setShowNewShelfModal(false);
   };
 
   const notebookPendingDelete = confirmDeleteNotebookId
@@ -508,12 +502,12 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
         }
 
         if (Math.abs(dx) > 6 && Math.abs(dx) >= Math.abs(dy) * 0.75) {
-          const snapshot = filteredNotebooks
-            .map((n) => {
-              const el = spineRefs.current[n.id];
+          const snapshot = st.poolIds
+            .map((id) => {
+              const el = spineRefs.current[id];
               if (!el) return null;
               const r = el.getBoundingClientRect();
-              return { id: n.id, centerX: r.left + r.width / 2, width: r.width };
+              return { id, centerX: r.left + r.width / 2, width: r.width };
             })
             .filter(
               (item): item is { id: string; centerX: number; width: number } =>
@@ -530,6 +524,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
           st.isDragging = true;
           const ownRect = snapshot.find((r) => r.id === st.nbId);
           setDraggedWidth(ownRect?.width || 64);
+          setDraggingPoolIds(st.poolIds);
           setDraggingNbId(st.nbId);
           setDropTargetNbId(st.nbId);
         } else {
@@ -573,6 +568,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
       pointerDragRef.current = null;
       setIsTrackingDrag(false);
       setDraggingNbId(null);
+      setDraggingPoolIds([]);
       setDragTranslateX(0);
       setDropTargetNbId(null);
 
@@ -598,15 +594,17 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
       window.removeEventListener('pointerup', finishDrag);
       window.removeEventListener('pointercancel', finishDrag);
     };
-  }, [isTrackingDrag, filteredNotebooks]);
+  }, [isTrackingDrag]);
 
   const handleSpinePointerDown = (
     e: React.PointerEvent<HTMLButtonElement>,
-    nb: Notebook
+    nb: Notebook,
+    poolIds: string[]
   ) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     pointerDragRef.current = {
       nbId: nb.id,
+      poolIds,
       startX: e.clientX,
       startY: e.clientY,
       isDragging: false,
@@ -616,12 +614,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
     setIsTrackingDrag(true);
   };
 
-  const renderRealisticSpine = (
-    nb: Notebook,
-    idx: number,
-    _total: number,
-    compact: boolean
-  ) => {
+  const renderRealisticSpine = (nb: Notebook, idx: number, poolIds: string[]) => {
     const style = BINDING_COLOR_STYLES[nb.bindingColor];
     const isSelected = activeNotebook?.id === nb.id;
     const hasCustomPhoto = Boolean(nb.coverPhotoDataUrl);
@@ -638,12 +631,11 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
     );
 
     const isDraggingThis = draggingNbId === nb.id;
-    const dragIdx = draggingNbId
-      ? filteredNotebooks.findIndex((n) => n.id === draggingNbId)
-      : -1;
-    const hoverIdx = dropTargetNbId
-      ? filteredNotebooks.findIndex((n) => n.id === dropTargetNbId)
-      : -1;
+    const isInSamePool = draggingPoolIds.includes(nb.id);
+    const dragIdx =
+      draggingNbId && isInSamePool ? draggingPoolIds.indexOf(draggingNbId) : -1;
+    const hoverIdx =
+      dropTargetNbId && isInSamePool ? draggingPoolIds.indexOf(dropTargetNbId) : -1;
 
     let siblingShiftX = 0;
     if (dragIdx !== -1 && hoverIdx !== -1 && !isDraggingThis) {
@@ -670,22 +662,6 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
           : {}),
     };
 
-    const sizeClass = compact
-      ? `${
-          nb.spineHeight === 'sm'
-            ? 'h-24 sm:h-28'
-            : nb.spineHeight === 'md'
-              ? 'h-26 sm:h-30'
-              : 'h-28 sm:h-32'
-        } ${
-          nb.spineWidth === 'sm'
-            ? 'w-10 sm:w-12'
-            : nb.spineWidth === 'md'
-              ? 'w-11 sm:w-14'
-              : 'w-12 sm:w-16'
-        }`
-      : getSpineDimensions(nb);
-
     return (
       <button
         key={nb.id}
@@ -695,10 +671,10 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
         type="button"
         aria-current={isSelected ? 'true' : undefined}
         style={dragTransformStyle}
-        onPointerDown={(e) => handleSpinePointerDown(e, nb)}
+        onPointerDown={(e) => handleSpinePointerDown(e, nb, poolIds)}
         onClick={() => {
           if (suppressNextClickRef.current) return;
-          if (compact || isSelected) {
+          if (isSelected) {
             onOpenNotebook(nb.id, nb.defaultMode);
           } else {
             onSelectNotebook(nb.id);
@@ -708,12 +684,10 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
           if (suppressNextClickRef.current) return;
           onOpenNotebook(nb.id, nb.defaultMode);
         }}
-        title={
-          compact
-            ? `${nb.title} — toucher pour ouvrir, glisser pour classer`
-            : `${nb.title} — cliquer pour sélectionner, glisser pour classer`
-        }
-        className={`group relative flex flex-col items-center ${sizeClass} pt-1.5 sm:pt-2 rounded-t-[6px] rounded-b-[2px] ${
+        title={`${nb.title} — cliquer pour sélectionner, double-cliquer pour ouvrir`}
+        className={`group relative flex flex-col items-center ${getSpineDimensions(
+          nb
+        )} pt-1.5 sm:pt-2 rounded-t-[6px] rounded-b-[2px] ${
           style.bgClass
         } ${style.textClass} ${
           style.hasBorder && !hasCustomPhoto
@@ -724,7 +698,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
             ? 'cursor-grabbing shadow-2xl ring-2 ring-light-primary transition-none'
             : 'cursor-grab transition-transform duration-150 ease-out'
         } ${
-          isSelected && !compact && !isDraggingThis
+          isSelected && !isDraggingThis
             ? '-translate-y-2 sm:-translate-y-2.5 ring-2 ring-light-primary ring-offset-1 sm:ring-offset-2 ring-offset-light-surface-container-low'
             : !isDraggingThis
               ? 'hover:-translate-y-1.5'
@@ -771,7 +745,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
 
         {/* Spine Title (with classic framed bookplate on selected bindings & photos) */}
         <div className="relative z-10 flex-1 w-full flex items-center justify-center py-1.5 px-1 overflow-hidden">
-          {hasPaperPlate && !compact ? (
+          {hasPaperPlate ? (
             <span className="inline-flex items-center justify-center px-1 py-2 rounded-[3px] bg-light-surface/95 text-light-on-surface border border-shelf-oak-edge/60 shadow-inner max-h-[145px] sm:max-h-[172px]">
               <span className="spine-text font-headline text-label-sm sm:text-label-lg whitespace-nowrap max-h-[126px] sm:max-h-[152px] truncate">
                 {nb.title}
@@ -779,15 +753,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
             </span>
           ) : (
             <span
-              className={`spine-text font-headline ${
-                compact ? 'text-[11px]' : 'text-label-sm sm:text-label-lg'
-              } whitespace-nowrap ${
-                compact ? 'max-h-[72px] sm:max-h-[84px]' : 'max-h-[138px] sm:max-h-[164px]'
-              } truncate ${
-                hasCustomPhoto
-                  ? 'px-1 py-1.5 rounded-[2px] bg-light-surface/90 text-light-on-surface'
-                  : style.textClass
-              } drop-shadow-[0_1px_1px_rgba(0,0,0,0.25)]`}
+              className={`spine-text font-headline text-label-sm sm:text-label-lg whitespace-nowrap max-h-[138px] sm:max-h-[164px] truncate ${style.textClass} drop-shadow-[0_1px_1px_rgba(0,0,0,0.25)]`}
             >
               {nb.title}
             </span>
@@ -796,19 +762,17 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
 
         {/* Bottom page count & lower raised band */}
         <div className="relative z-10 w-full flex flex-col items-center gap-1 pb-1.5 sm:pb-2 shrink-0">
-          {!compact && (
-            <span
-              className={`font-mono text-mono-sm tabular-nums ${
-                hasCustomPhoto
-                  ? 'px-1.5 rounded-sm bg-black/45 text-white'
-                  : nb.bindingColor === 'cream'
-                    ? 'text-light-on-surface-variant'
-                    : style.textClass
-              }`}
-            >
-              {nb.pages.length}
-            </span>
-          )}
+          <span
+            className={`font-mono text-mono-sm tabular-nums ${
+              hasCustomPhoto
+                ? 'px-1.5 rounded-sm bg-black/45 text-white'
+                : nb.bindingColor === 'cream'
+                  ? 'text-light-on-surface-variant'
+                  : style.textClass
+            }`}
+          >
+            {nb.pages.length}
+          </span>
           <span
             aria-hidden="true"
             className="w-full h-[3px] sm:h-1 border-y border-black/20 bg-white/15"
@@ -818,125 +782,71 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
     );
   };
 
-  if (miniShelfMode) {
-    return (
-      <div className="h-auto w-full flex flex-col bg-light-surface text-light-on-surface border-b border-light-outline-variant shadow-sm rounded-b-2xl">
-        {/* Compact Mini-Shelf Docked at Very Top */}
-        <section
-          aria-label="Mode mini-étagère"
-          className="sticky top-0 z-30 bg-light-surface rounded-b-2xl"
+  const renderNewShelfModal = () =>
+    showNewShelfModal ? (
+      <div
+        className="fixed inset-0 z-50 flex items-center justify-center px-4 bg-light-surface-dim/75 backdrop-blur-xs"
+        onClick={() => setShowNewShelfModal(false)}
+      >
+        <form
+          onSubmit={handleCreateShelf}
+          onClick={(e) => e.stopPropagation()}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="new-shelf-modal-title"
+          className="w-full max-w-sm rounded-xl bg-light-surface-container-lowest border border-light-outline-variant shadow-xl p-5 flex flex-col gap-4"
         >
-          <div className="max-w-6xl mx-auto px-3 sm:px-6 pt-2.5 pb-3.5 flex flex-col gap-2">
-            {/* Compact Top Utility Strip */}
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 overflow-x-auto">
-                <div className="w-7 h-7 rounded-md bg-light-primary text-light-on-primary flex items-center justify-center shrink-0">
-                  <span className="material-symbols-outlined material-symbols-filled text-[16px]">
-                    menu_book
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => onSelectFilter('all')}
-                  className={`shrink-0 px-2.5 py-1 rounded-full font-label text-label-sm whitespace-nowrap transition-colors ${
-                    activeFilter === 'all'
-                      ? 'bg-light-inverse-surface text-light-inverse-on-surface'
-                      : 'bg-light-surface-container-low text-light-on-surface-variant border border-light-outline-variant'
-                  }`}
-                >
-                  Tout
-                </button>
-                {categories.map((cat) => (
-                  <button
-                    key={cat}
-                    type="button"
-                    onClick={() => onSelectFilter(cat)}
-                    className={`shrink-0 px-2.5 py-1 rounded-full font-label text-label-sm whitespace-nowrap transition-colors ${
-                      activeFilter === cat
-                        ? 'bg-light-inverse-surface text-light-inverse-on-surface'
-                        : 'bg-light-surface-container-low text-light-on-surface-variant border border-light-outline-variant'
-                    }`}
-                  >
-                    {cat}
-                  </button>
-                ))}
-              </div>
-
-              <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={onOpenNewModal}
-                  aria-label="Nouveau carnet"
-                  title="Nouveau carnet"
-                  className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-light-primary text-light-on-primary"
-                >
-                  <span className="material-symbols-outlined text-[18px]">add</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={toggleMiniShelfMode}
-                  aria-label="Revenir à la vue complète"
-                  title="Revenir à la vue complète"
-                  className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-light-surface-container-high text-light-on-surface border border-light-outline-variant hover:border-light-primary"
-                >
-                  <span className="material-symbols-outlined text-[17px]">
-                    expand_more
-                  </span>
-                </button>
-              </div>
-            </div>
-
-            {/* Miniature Wooden Shelf Row (useful width, tightly packed) */}
-            <div className="w-fit max-w-full">
-              <div
-                style={shelfWallCss}
-                className="relative pt-3 px-2 sm:px-3 rounded-t-lg border-x border-t border-light-outline-variant overflow-x-auto"
-              >
-                <div className="flex items-end gap-[2px] sm:gap-[3px] pb-0.5 min-w-max">
-                  {filteredNotebooks.map((nb, idx) =>
-                    renderRealisticSpine(nb, idx, filteredNotebooks.length, true)
-                  )}
-                  <button
-                    type="button"
-                    onClick={onOpenNewModal}
-                    aria-label="Poser un nouveau carnet"
-                    className={`ml-1.5 flex flex-col items-center justify-center w-9 h-24 sm:h-28 rounded-t-[6px] border-2 border-dashed transition-colors shrink-0 ${
-                      isDarkWall
-                        ? 'border-white/50 text-white/90 hover:border-white hover:bg-white/10'
-                        : 'border-light-outline-variant text-light-on-surface-variant hover:border-light-primary hover:text-light-primary'
-                    }`}
-                  >
-                    <span className="material-symbols-outlined text-[18px]">add</span>
-                  </button>
-                </div>
-              </div>
-              <div className="relative -mt-1.5">
-                <div
-                  style={getOakPlankTopStyle()}
-                  className="h-2.5 oak-plank-top rounded-t-sm border-t border-white/25"
-                />
-                <div
-                  style={getOakPlankEdgeStyle()}
-                  className="h-2 oak-plank-edge rounded-b-md shelf-shadow"
-                />
-              </div>
-            </div>
+          <div className="flex items-center justify-between gap-2">
+            <h2
+              id="new-shelf-modal-title"
+              className="font-headline text-title-lg text-light-on-surface"
+            >
+              Nouvelle étagère
+            </h2>
+            <button
+              type="button"
+              onClick={() => setShowNewShelfModal(false)}
+              aria-label="Fermer"
+              className="w-8 h-8 rounded-full inline-flex items-center justify-center text-light-on-surface-variant hover:bg-light-surface-container"
+            >
+              <span className="material-symbols-outlined text-[18px]">close</span>
+            </button>
           </div>
-        </section>
+          <input
+            type="text"
+            autoFocus
+            value={newShelfName}
+            onChange={(e) => setNewShelfName(e.target.value)}
+            placeholder="Ex : Bureau, Recettes, Projets..."
+            className="w-full h-11 px-3.5 rounded-lg bg-light-surface-container-low border border-light-outline-variant font-body text-body-md text-light-on-surface focus:outline-none focus:border-light-primary"
+          />
+          <div className="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setShowNewShelfModal(false)}
+              className="h-10 px-4 rounded-full bg-light-surface-container-high text-light-on-surface border border-light-outline-variant font-label text-label-sm"
+            >
+              Annuler
+            </button>
+            <button
+              type="submit"
+              disabled={!newShelfName.trim()}
+              className="h-10 px-5 rounded-full bg-light-primary text-light-on-primary hover:bg-light-primary-container disabled:opacity-45 font-label text-label-sm"
+            >
+              Créer l&apos;étagère
+            </button>
+          </div>
+        </form>
       </div>
-    );
-  }
+    ) : null;
 
-  const isShelfIdle = !activeNotebook && filteredNotebooks.length > 0;
+  /* =========================================================
+   * MULTI-SHELF LIBRARY (Etagères.png) & OPEN NOTEBOOK (Carnet ouvert.png)
+   * =======================================================*/
+  const activePoolIds = activeShelfNotebooks.map((n) => n.id);
 
   return (
-    <div
-      className={`flex flex-col text-light-on-surface transition-all duration-200 ${
-        isShelfIdle
-          ? 'h-auto bg-transparent'
-          : 'min-h-screen bg-light-surface'
-      }`}
-    >
+    <div className="min-h-screen flex flex-col bg-light-surface text-light-on-surface">
       <input
         ref={wallFileInputRef}
         type="file"
@@ -952,58 +862,40 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
         className="hidden"
       />
 
-      {/* Top Header (Hidden when all notebooks are closed on shelf) */}
-      {!isShelfIdle && (
+      {/* Unified Top Header (Images 2 & 3 — Zero duplicate commands) */}
       <header className="sticky top-0 z-20 bg-light-surface border-b border-light-outline-variant px-3 sm:px-6 py-2 sm:py-2.5">
-        <div className="max-w-6xl mx-auto flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-4">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 sm:gap-2.5">
-              <div className="w-8 h-8 rounded-md bg-light-primary text-light-on-primary flex items-center justify-center shadow-xs shrink-0">
-                <span className="material-symbols-outlined material-symbols-filled text-[18px]">
-                  menu_book
-                </span>
-              </div>
-              <div>
-                <h1 className="font-headline text-title-lg text-light-on-surface leading-tight">
-                  Carnetier
-                </h1>
-                <button
-                  type="button"
-                  onClick={onOpenBackupModal}
-                  className="font-mono text-[11px] text-light-on-surface-variant hover:text-light-primary flex items-center gap-1 tabular-nums transition-colors"
-                >
-                  <span className="material-symbols-outlined text-[13px] text-light-tertiary">
-                    offline_pin
-                  </span>
-                  <span className="sm:hidden">Hors ligne</span>
-                  <span className="hidden sm:inline">
-                    {notebooks.length} {notebooks.length > 1 ? 'carnets' : 'carnet'} · Hors ligne
-                  </span>
-                </button>
-              </div>
+        <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-2 sm:gap-4">
+          <div className="flex items-center gap-2 sm:gap-2.5">
+            <div className="w-8 h-8 rounded-md bg-light-primary text-light-on-primary flex items-center justify-center shadow-xs shrink-0">
+              <span className="material-symbols-outlined material-symbols-filled text-[18px]">
+                menu_book
+              </span>
             </div>
-
-            {/* Mobile primary CTA */}
-            <div className="flex items-center gap-1.5 sm:hidden">
+            <div>
+              <h1 className="font-headline text-title-lg text-light-on-surface leading-tight">
+                Carnetier
+              </h1>
               <button
                 type="button"
-                onClick={onOpenNewModal}
-                aria-label="Nouveau carnet"
-                title="Nouveau carnet"
-                className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-primary text-light-on-primary shadow-xs hover:bg-light-primary-container active:scale-[0.98] transition-all shrink-0"
+                onClick={onOpenBackupModal}
+                title="Ouvrir sauvegarde et export"
+                className="font-mono text-[11px] text-light-on-surface-variant hover:text-light-primary flex items-center gap-1 tabular-nums transition-colors"
               >
-                <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
-                  add
+                <span className="material-symbols-outlined text-[13px] text-light-tertiary">
+                  offline_pin
+                </span>
+                <span>
+                  {notebooks.length} {notebooks.length > 1 ? 'carnets' : 'carnet'} · Hors ligne
                 </span>
               </button>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 flex-1 justify-end sm:max-w-xl">
+          <div className="flex items-center gap-1.5 sm:gap-2 flex-1 justify-end sm:max-w-xl">
             <form
               role="search"
               onSubmit={(e) => e.preventDefault()}
-              className="flex items-center flex-1 sm:max-w-xs min-h-[36px] pl-3 pr-1.5 rounded-full bg-light-surface-container-lowest border border-light-outline-variant focus-within:border-light-primary transition-colors"
+              className="flex items-center flex-1 min-w-[140px] sm:max-w-xs min-h-[36px] pl-3 pr-1.5 rounded-full bg-light-surface-container-lowest border border-light-outline-variant focus-within:border-light-primary transition-colors"
             >
               <input
                 id="search-input-pc"
@@ -1012,7 +904,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                 onChange={(e) => onSearchChange(e.target.value)}
                 aria-label="Rechercher un carnet ou une note"
                 placeholder="Rechercher..."
-                className="flex-1 bg-transparent border-0 p-0 font-body text-body-md text-light-on-surface placeholder:text-light-outline focus:outline-none focus:ring-0"
+                className="flex-1 min-w-0 bg-transparent border-0 p-0 font-body text-body-md text-light-on-surface placeholder:text-light-outline focus:outline-none focus:ring-0"
               />
               {searchQuery ? (
                 <button
@@ -1034,25 +926,25 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
               )}
             </form>
 
-            {/* Discreet Help Guide Button */}
+            {/* Guide Button */}
             <button
               type="button"
               onClick={onOpenGuideModal}
-              aria-label="Ouvrir le mode d'emploi"
+              aria-label="Mode d'emploi"
               title="Mode d'emploi"
               className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-surface-container-low text-light-on-surface-variant border border-light-outline-variant hover:border-light-primary hover:text-light-primary transition-colors shrink-0"
             >
               <span className="material-symbols-outlined text-[18px]">help_outline</span>
             </button>
 
-            {/* Discreet Shelf Options Menu */}
+            {/* Settings Popover (Wall background, Backup, Install PWA — no duplicates) */}
             <div ref={headerToolsRef} className="relative">
               <button
                 type="button"
                 onClick={() => setShowHeaderTools((v) => !v)}
                 aria-expanded={showHeaderTools}
-                aria-label="Réglages de l'étagère et sauvegarde"
-                title="Fond du mur, mini-étagère, sauvegarde"
+                aria-label="Options de l'étagère et sauvegarde"
+                title="Fond du mur, sauvegarde et installation"
                 className={`inline-flex items-center justify-center w-9 h-9 rounded-full border transition-colors shrink-0 ${
                   showHeaderTools
                     ? 'bg-light-primary text-light-on-primary border-light-primary'
@@ -1063,10 +955,10 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
               </button>
 
               {showHeaderTools && (
-                <div className="absolute right-0 top-11 z-50 w-72 rounded-xl bg-light-surface-container-lowest border border-light-outline-variant shadow-xl p-3 flex flex-col gap-2.5">
+                <div className="absolute right-0 top-11 z-50 w-72 rounded-xl bg-light-surface-container-lowest border border-light-outline-variant shadow-xl p-3.5 flex flex-col gap-3">
                   <div className="flex items-center justify-between">
                     <span className="font-headline text-title-sm text-light-on-surface">
-                      Options de l&apos;étagère
+                      Réglages
                     </span>
                     <button
                       type="button"
@@ -1110,7 +1002,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                       <label className="inline-flex items-center gap-1.5 font-label text-label-sm text-light-on-surface cursor-pointer">
                         <input
                           type="color"
-                          value={wallStyle.customColor || '#FFF1ED'}
+                          value={wallStyle.customColor || '#2E3742'}
                           onChange={(e) =>
                             updateWallStyle({
                               mode: 'custom-color',
@@ -1137,7 +1029,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                       <button
                         type="button"
                         onClick={() =>
-                          updateWallStyle({ mode: 'preset', presetId: 'warm-paper' })
+                          updateWallStyle({ mode: 'preset', presetId: 'night-slate' })
                         }
                         className="w-full py-1 rounded-full border border-light-outline-variant text-light-error hover:bg-light-surface-container font-label text-xs"
                       >
@@ -1156,19 +1048,6 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                       type="button"
                       onClick={() => {
                         setShowHeaderTools(false);
-                        toggleMiniShelfMode();
-                      }}
-                      className="w-full px-2.5 py-1.5 rounded-lg hover:bg-light-surface-container flex items-center gap-2 font-label text-label-sm text-light-on-surface text-left"
-                    >
-                      <span className="material-symbols-outlined text-[17px]">
-                        vertical_align_top
-                      </span>
-                      <span>Passer en mini-étagère</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowHeaderTools(false);
                         onOpenBackupModal();
                       }}
                       className="w-full px-2.5 py-1.5 rounded-lg hover:bg-light-surface-container flex items-center gap-2 font-label text-label-sm text-light-on-surface text-left"
@@ -1178,19 +1057,6 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                       </span>
                       <span>Sauvegarde et export</span>
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowHeaderTools(false);
-                        onOpenGuideModal();
-                      }}
-                      className="w-full px-2.5 py-1.5 rounded-lg hover:bg-light-surface-container flex items-center gap-2 font-label text-label-sm text-light-on-surface text-left"
-                    >
-                      <span className="material-symbols-outlined text-[17px] text-light-primary">
-                        help_outline
-                      </span>
-                      <span>Mode d&apos;emploi</span>
-                    </button>
                     <div className="pt-1">
                       <PWAInstallButton variant="inline" />
                     </div>
@@ -1199,13 +1065,16 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
               )}
             </div>
 
-            {/* Desktop primary CTA */}
+            {/* Primary CTA: Nouvelle étagère */}
             <button
               type="button"
-              onClick={onOpenNewModal}
-              aria-label="Nouveau carnet"
-              title="Nouveau carnet"
-              className="hidden sm:inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-primary text-light-on-primary shadow-xs hover:bg-light-primary-container active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-light-primary transition-all shrink-0"
+              onClick={() => {
+                setNewShelfName('');
+                setShowNewShelfModal(true);
+              }}
+              aria-label="Nouvelle étagère"
+              title="Nouvelle étagère"
+              className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-primary text-light-on-primary shadow-xs hover:bg-light-primary-container active:scale-[0.98] transition-all shrink-0"
             >
               <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
                 add
@@ -1214,365 +1083,325 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
           </div>
         </div>
       </header>
-      )}
 
       {/* Main Workspace */}
-      <main
-        className={
-          isShelfIdle
-            ? 'px-2.5 sm:px-6 pt-2.5 pb-3'
-            : 'flex-1 px-3 sm:px-6 py-3 sm:py-4'
-        }
-      >
-        <div className="max-w-6xl mx-auto flex flex-col gap-3.5 sm:gap-4">
-          {/* Filter Row (Dynamic Shelves + Add Shelf, hidden when shelf is closed) */}
-          {!isShelfIdle && (
-          <nav
-            aria-label="Filtrer les étagères"
-            className="flex flex-wrap items-center justify-between gap-2"
-          >
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 sm:pb-0 sm:flex-wrap min-w-0 max-w-full">
-              <button
-                type="button"
-                aria-pressed={activeFilter === 'all'}
-                onClick={() => onSelectFilter('all')}
-                className={`inline-flex items-center shrink-0 min-h-[30px] sm:min-h-[32px] px-2.5 sm:px-3 py-1 rounded-full transition-colors whitespace-nowrap ${
-                  activeFilter === 'all'
-                    ? 'bg-light-inverse-surface text-light-inverse-on-surface'
-                    : 'bg-light-surface-container-low text-light-on-surface-variant border border-light-outline-variant hover:bg-light-surface-container-high'
+      <main className="flex-1 px-3 sm:px-6 py-4 sm:py-5">
+        <div className="max-w-6xl mx-auto flex flex-col gap-4">
+          {!activeNotebook ? (
+            /* =====================================================
+             * STATE B: MULTI-SHELF LIBRARY GRID (Image 2)
+             * ===================================================*/
+            shelfGroups.length === 0 ? (
+              <section className="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant p-8 flex flex-col items-center text-center gap-3">
+                <span className="material-symbols-outlined text-[34px] text-light-outline">
+                  menu_book
+                </span>
+                <div className="flex flex-col gap-1">
+                  <h2 className="font-headline text-title-lg text-light-on-surface">
+                    {searchQuery
+                      ? 'Aucun carnet trouvé pour cette recherche'
+                      : 'Votre bibliothèque est vide'}
+                  </h2>
+                  <p className="font-body text-body-md text-light-on-surface-variant">
+                    {searchQuery
+                      ? 'Essayez un autre mot-clé ou effacez la recherche.'
+                      : 'Créez une étagère ou posez votre premier carnet.'}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2.5">
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => onSearchChange('')}
+                      className="min-h-[38px] px-4 py-1.5 rounded-full bg-light-surface-container-high text-light-on-surface border border-light-outline-variant hover:bg-light-surface-variant font-label text-label-sm"
+                    >
+                      Effacer la recherche
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => onOpenNewModal(categories[0])}
+                    className="min-h-[38px] px-4 py-1.5 rounded-full bg-light-primary text-light-on-primary hover:bg-light-primary-container font-label text-label-sm"
+                  >
+                    Créer un carnet
+                  </button>
+                </div>
+              </section>
+            ) : (
+              <section
+                aria-label="Toutes vos étagères de carnets"
+                className="grid grid-cols-1 lg:grid-cols-2 gap-5 sm:gap-6 items-start"
+              >
+                {shelfGroups.map(({ category, items }) => {
+                  const poolIds = items.map((n) => n.id);
+                  const canDeleteShelf = categories.includes(category);
+                  return (
+                    <div
+                      key={category}
+                      className="flex flex-col min-w-0"
+                    >
+                      <div
+                        style={shelfWallCss}
+                        className="relative pt-5 sm:pt-6 px-3 rounded-t-xl border-x border-t border-light-outline-variant overflow-x-auto"
+                      >
+                        <div className="flex items-end justify-start gap-[3px] pb-0.5 min-w-max">
+                          {items.map((nb, idx) =>
+                            renderRealisticSpine(nb, idx, poolIds)
+                          )}
+
+                          {/* Ghost Spine Slot: Poser un carnet sur cette étagère */}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onOpenNewModal(
+                                canDeleteShelf ? category : undefined
+                              )
+                            }
+                            aria-label={`Poser un nouveau carnet sur ${category}`}
+                            title={`Poser un nouveau carnet sur « ${category} »`}
+                            className={`ml-1 flex flex-col items-center justify-center w-11 sm:w-14 h-44 sm:h-52 rounded-t-[6px] border-2 border-dashed transition-colors shrink-0 ${
+                              isDarkWall
+                                ? 'border-white/40 text-white/85 bg-black/10 hover:border-white hover:bg-black/20'
+                                : 'border-light-outline-variant text-light-on-surface-variant bg-white/25 hover:border-light-primary hover:text-light-primary hover:bg-light-surface-container-lowest'
+                            }`}
+                          >
+                            <span className="material-symbols-outlined text-[22px]">
+                              add
+                            </span>
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* European Oak Shelf Plank + Centered Shelf Plaque */}
+                      <div className="relative -mt-1.5">
+                        <div
+                          style={getOakPlankTopStyle()}
+                          className="h-3 sm:h-3.5 oak-plank-top rounded-t-sm border-t border-white/30"
+                        />
+                        <div
+                          style={getOakPlankEdgeStyle()}
+                          className="h-2.5 sm:h-3 oak-plank-edge rounded-b-md shelf-shadow"
+                        />
+                        {/* Centered Category Label Pill on Oak Plank */}
+                        <div className="relative -mt-4 flex justify-center pointer-events-none">
+                          <div className="group pointer-events-auto inline-flex items-center gap-1 px-3.5 py-0.5 rounded-full bg-light-surface-container-lowest/95 border border-light-outline-variant shadow-xs">
+                            <span className="font-label text-label-sm text-light-on-surface whitespace-nowrap">
+                              {category}
+                            </span>
+                            {canDeleteShelf && (
+                              <button
+                                type="button"
+                                onClick={() => openDeleteShelfConfirm(category)}
+                                aria-label={`Supprimer l'étagère ${category}`}
+                                title={`Supprimer l'étagère ${category}`}
+                                className="w-4 h-4 -mr-1 rounded-full inline-flex items-center justify-center text-light-on-surface-variant opacity-55 group-hover:opacity-100 hover:bg-light-surface-container hover:text-light-error transition-opacity"
+                              >
+                                <span className="material-symbols-outlined text-[12px]">
+                                  close
+                                </span>
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </section>
+            )
+          ) : (
+            /* =====================================================
+             * STATE C: SELECTED / OPEN NOTEBOOK WORKSPACE (Image 3)
+             * ===================================================*/
+            <>
+              {/* Active Notebook's Resizable Shelf */}
+              <section
+                ref={shelfSectionRef}
+                aria-label={`Étagère ${activeNotebook.category || 'des carnets'}`}
+                style={
+                  customShelfWidth !== null
+                    ? { width: `${customShelfWidth}px`, maxWidth: '100%' }
+                    : undefined
+                }
+                className={`relative flex flex-col min-w-0 ${
+                  customShelfWidth !== null ? '' : 'w-full'
                 }`}
               >
-                <span className="font-label text-label-sm sm:hidden">
-                  Tout
-                </span>
-                <span className="font-label text-label-sm hidden sm:inline">
-                  Toutes les étagères
-                </span>
-              </button>
-
-              {categories.map((cat) => {
-                const isSelected = activeFilter === cat;
-                return (
+                <div className="relative">
                   <div
-                    key={cat}
-                    className={`inline-flex items-center shrink-0 min-h-[30px] sm:min-h-[32px] rounded-full transition-colors whitespace-nowrap ${
-                      isSelected
-                        ? 'bg-light-inverse-surface text-light-inverse-on-surface'
-                        : 'bg-light-surface-container-low text-light-on-surface-variant border border-light-outline-variant hover:bg-light-surface-container-high'
-                    }`}
+                    style={shelfWallCss}
+                    className="relative pt-5 sm:pt-7 px-3 pr-4 rounded-t-xl border-x border-t border-light-outline-variant overflow-x-auto transition-[background-color] duration-150"
                   >
-                    <button
-                      type="button"
-                      aria-pressed={isSelected}
-                      onClick={() => onSelectFilter(cat)}
-                      className="pl-2.5 sm:pl-3 pr-1 py-1 font-label text-label-sm"
-                    >
-                      {cat}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        openDeleteShelfConfirm(cat);
-                      }}
-                      aria-label={`Supprimer l'étagère ${cat}`}
-                      title={`Supprimer l'étagère ${cat}`}
-                      className="mr-1 w-5 h-5 rounded-full inline-flex items-center justify-center hover:bg-black/15"
-                    >
-                      <span className="material-symbols-outlined text-[13px]">
-                        close
-                      </span>
-                    </button>
-                  </div>
-                );
-              })}
+                    <div className="flex items-end justify-start gap-[3px] pb-0.5 min-w-max">
+                      {activeShelfNotebooks.map((nb, idx) =>
+                        renderRealisticSpine(nb, idx, activePoolIds)
+                      )}
 
-              {addingShelf ? (
-                <form
-                  onSubmit={handleCreateShelf}
-                  className="inline-flex items-center gap-1 shrink-0"
-                >
-                  <input
-                    type="text"
-                    autoFocus
-                    value={newShelfName}
-                    onChange={(e) => setNewShelfName(e.target.value)}
-                    onBlur={() => {
-                      if (!newShelfName.trim()) setAddingShelf(false);
-                    }}
-                    placeholder="Nom d'étagère..."
-                    className="h-8 w-32 px-3 rounded-full bg-light-surface-container-lowest border border-light-primary font-body text-body-md text-light-on-surface focus:outline-none"
-                  />
-                  <button
-                    type="submit"
-                    className="h-8 px-3 rounded-full bg-light-primary text-light-on-primary font-label text-label-sm"
-                  >
-                    Ajouter
-                  </button>
-                </form>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setAddingShelf(true)}
-                  className="inline-flex items-center gap-0.5 shrink-0 min-h-[30px] sm:min-h-[32px] px-2.5 py-1 rounded-full border border-dashed border-light-outline-variant text-light-on-surface-variant hover:border-light-primary hover:text-light-primary transition-colors font-label text-label-sm whitespace-nowrap"
-                >
-                  <span className="material-symbols-outlined text-[15px]">add</span>
-                  <span>Étagère</span>
-                </button>
-              )}
-            </div>
-
-            <span className="hidden sm:inline-flex items-center gap-1.5 font-mono text-[11px] text-light-on-surface-variant tabular-nums shrink-0">
-              <span>
-                {filteredNotebooks.length}{' '}
-                {filteredNotebooks.length > 1 ? 'carnets' : 'carnet'}
-              </span>
-              <span aria-hidden="true">·</span>
-              <span>Glisser pour classer</span>
-            </span>
-          </nav>
-          )}
-
-          {/* Compact Useful-Width / Resizable Shelf + Contextual Principales Commandes Panel */}
-          <div className="flex flex-wrap items-end gap-3 sm:gap-5">
-            {/* Mobile Portrait Shelf Header & Discreet Resize Controls */}
-            {!isShelfIdle && (
-            <div className="w-full flex items-center justify-between gap-2 px-0.5 sm:hidden">
-              <div className="flex items-baseline gap-2 min-w-0">
-                <h2 id="shelf-pc-title" className="font-headline text-title-md text-light-on-surface truncate">
-                  Mon étagère
-                </h2>
-                <span className="font-mono text-[11px] text-light-on-surface-variant tabular-nums shrink-0">
-                  {filteredNotebooks.length}{' '}
-                  {filteredNotebooks.length > 1 ? 'carnets' : 'carnet'}
-                </span>
-              </div>
-
-              <div className="flex items-center gap-1 shrink-0 opacity-75">
-                <button
-                  type="button"
-                  onClick={() => adjustShelfWidth(-48)}
-                  aria-label="Rétrécir l'étagère"
-                  title="Rétrécir l'étagère"
-                  className="inline-flex items-center justify-center w-6 h-6 rounded-full border border-light-outline-variant/80 text-light-on-surface-variant active:scale-95 hover:border-light-primary hover:text-light-primary"
-                >
-                  <span className="material-symbols-outlined text-[14px]">remove</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => adjustShelfWidth(48)}
-                  aria-label="Agrandir l'étagère"
-                  title="Agrandir l'étagère"
-                  className="inline-flex items-center justify-center w-6 h-6 rounded-full border border-light-outline-variant/80 text-light-on-surface-variant active:scale-95 hover:border-light-primary hover:text-light-primary"
-                >
-                  <span className="material-symbols-outlined text-[14px]">add</span>
-                </button>
-                {customShelfWidth !== null && (
-                  <button
-                    type="button"
-                    onClick={resetShelfWidth}
-                    aria-label="Largeur automatique"
-                    title="Revenir à la largeur automatique"
-                    className="inline-flex items-center gap-0.5 h-6 px-2 rounded-full border border-light-outline-variant/80 text-light-primary font-label text-[11px]"
-                  >
-                    <span>Auto</span>
-                  </button>
-                )}
-              </div>
-            </div>
-            )}
-
-            {/* Shelf sized to useful width or stretched manually by user */}
-            <section
-              ref={shelfSectionRef}
-              aria-label={isShelfIdle ? 'Mon étagère de carnets' : undefined}
-              aria-labelledby={isShelfIdle ? undefined : 'shelf-pc-title'}
-              style={
-                customShelfWidth !== null
-                  ? { width: `${customShelfWidth}px`, maxWidth: '100%' }
-                  : undefined
-              }
-              className={`relative flex flex-col gap-2 min-w-0 ${
-                customShelfWidth !== null ? '' : 'w-fit max-w-full'
-              }`}
-            >
-              <div className="relative">
-                <div
-                  style={shelfWallCss}
-                  className="relative pt-5 sm:pt-7 px-2.5 sm:px-3 pr-3.5 rounded-t-lg sm:rounded-t-xl border-x border-t border-light-outline-variant overflow-x-auto transition-[background-color] duration-150"
-                >
-                  <div className="flex items-end justify-start gap-[2px] sm:gap-[3px] pb-0.5 min-w-max">
-                    {filteredNotebooks.map((nb, idx) =>
-                      renderRealisticSpine(nb, idx, filteredNotebooks.length, false)
-                    )}
-
-                    {/* Ghost Spine Slot: Poser un carnet */}
-                    <button
-                      type="button"
-                      onClick={onOpenNewModal}
-                      aria-label="Poser un nouveau carnet"
-                      title="Poser un nouveau carnet"
-                      className={`ml-1.5 flex flex-col items-center justify-center gap-2 w-11 sm:w-14 h-44 sm:h-52 rounded-t-[6px] border-2 border-dashed transition-colors shrink-0 ${
-                        isDarkWall
-                          ? 'border-white/50 text-white/90 bg-black/15 hover:border-white hover:bg-black/25'
-                          : 'border-light-outline-variant text-light-on-surface-variant bg-white/30 hover:border-light-primary hover:text-light-primary hover:bg-light-surface-container-lowest'
-                      }`}
-                    >
-                      <span className="material-symbols-outlined text-[22px] sm:text-[24px]">
-                        add
-                      </span>
-                    </button>
-                  </div>
-
-                  {!isShelfIdle && customShelfWidth !== null && (
-                    <button
-                      type="button"
-                      onClick={resetShelfWidth}
-                      title="Revenir à la largeur automatique des carnets"
-                      className="hidden sm:inline-flex absolute top-2 right-4 z-20 items-center gap-1 px-2 py-0.5 rounded-full bg-light-surface-container-lowest/90 border border-light-outline-variant text-light-on-surface font-label text-[11px] hover:border-light-primary shadow-xs"
-                    >
-                      <span className="material-symbols-outlined text-[13px]">fit_screen</span>
-                      <span>Auto</span>
-                    </button>
-                  )}
-                </div>
-
-                {/* Discreet Right-Edge Horizontal Resize Handle */}
-                <div
-                  onPointerDown={handleShelfResizePointerDown}
-                  style={{ touchAction: 'none' }}
-                  title="Glisser pour élargir ou réduire l'étagère"
-                  aria-label="Agrandir ou réduire la largeur de l'étagère"
-                  className={`flex absolute inset-y-0 my-auto -right-1 z-20 h-10 w-1.5 rounded-full cursor-ew-resize select-none transition-all after:content-[''] after:absolute after:-inset-x-3 after:-inset-y-4 ${
-                    isResizingShelf
-                      ? 'w-2 bg-light-primary opacity-100 shadow-sm'
-                      : 'bg-light-outline-variant/75 opacity-45 hover:opacity-100 hover:w-2 hover:bg-light-primary'
-                  }`}
-                />
-              </div>
-
-              {/* Solid Oak Shelf Plank matched to shelf width */}
-              <div className="relative -mt-2">
-                <div
-                  style={getOakPlankTopStyle()}
-                  className="h-3 sm:h-3.5 oak-plank-top rounded-t-sm border-t border-white/30"
-                />
-                <div
-                  style={getOakPlankEdgeStyle()}
-                  className="h-2 sm:h-2.5 oak-plank-edge rounded-b-md shelf-shadow"
-                />
-              </div>
-            </section>
-
-            {/* Side / Floating Panel: Principales commandes (visible only when a notebook is open) */}
-            {activeNotebook && (
-            <aside
-              ref={commandsPanel.panelRef as React.RefObject<HTMLElement>}
-              aria-label="Principales commandes"
-              style={
-                commandsPanel.position
-                  ? {
-                      position: 'fixed',
-                      left: `${commandsPanel.position.x}px`,
-                      top: `${commandsPanel.position.y}px`,
-                      width: 'min(480px, calc(100vw - 16px))',
-                      zIndex: 40,
-                    }
-                  : undefined
-              }
-              className={`rounded-xl bg-light-surface-container-low border p-3 sm:p-3.5 flex flex-col justify-between gap-2.5 ${
-                commandsPanel.position
-                  ? 'border-light-primary/60 shadow-2xl'
-                  : 'flex-1 min-w-[260px] border-light-outline-variant shadow-xs'
-              }`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <button
-                    type="button"
-                    onPointerDown={commandsPanel.handleGripPointerDown}
-                    style={{ touchAction: 'none' }}
-                    aria-label="Déplacer le bloc Principales commandes"
-                    title="Glisser pour déplacer ce bloc"
-                    className="touch-none w-8 h-8 -ml-1 rounded-md inline-flex items-center justify-center text-light-on-surface-variant hover:bg-light-surface-container cursor-grab active:cursor-grabbing shrink-0 select-none"
-                  >
-                    <span className="material-symbols-outlined text-[18px]">
-                      drag_indicator
-                    </span>
-                  </button>
-                  <h2 className="font-headline text-title-md text-light-on-surface truncate">
-                    Principales commandes
-                  </h2>
-                </div>
-
-                <div className="flex items-center gap-2 shrink-0">
-                  {commandsPanel.position && (
-                    <button
-                      type="button"
-                      onClick={commandsPanel.resetPosition}
-                      title="Replacer ce bloc à sa position d'origine"
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-light-surface-container-lowest border border-light-outline-variant hover:border-light-primary font-label text-xs text-light-primary"
-                    >
-                      <span className="material-symbols-outlined text-[14px]">
-                        anchor
-                      </span>
-                      <span>Réancrer</span>
-                    </button>
-                  )}
-                  {activeNotebook && (
-                    <div className="inline-flex items-center gap-1 max-w-[165px]">
-                      <span className="font-mono text-mono-sm text-light-on-surface-variant truncate">
-                        {activeNotebook.title}
-                      </span>
                       <button
                         type="button"
-                        onClick={() => onSelectNotebook('')}
-                        title="Fermer le carnet et le ranger sur l'étagère"
-                        aria-label="Fermer le carnet et le ranger sur l'étagère"
-                        className="w-6 h-6 rounded-full inline-flex items-center justify-center text-light-on-surface-variant hover:bg-light-surface-container hover:text-light-primary shrink-0"
+                        onClick={() => onOpenNewModal(activeNotebook.category)}
+                        aria-label="Poser un nouveau carnet"
+                        title={`Poser un nouveau carnet sur « ${activeNotebook.category} »`}
+                        className={`ml-1.5 flex flex-col items-center justify-center w-11 sm:w-14 h-44 sm:h-52 rounded-t-[6px] border-2 border-dashed transition-colors shrink-0 ${
+                          isDarkWall
+                            ? 'border-white/45 text-white/90 bg-black/15 hover:border-white hover:bg-black/25'
+                            : 'border-light-outline-variant text-light-on-surface-variant bg-white/30 hover:border-light-primary hover:text-light-primary hover:bg-light-surface-container-lowest'
+                        }`}
                       >
-                        <span className="material-symbols-outlined text-[15px]">
-                          close
-                        </span>
+                        <span className="material-symbols-outlined text-[22px]">add</span>
                       </button>
+                    </div>
+
+                    {customShelfWidth !== null && (
+                      <button
+                        type="button"
+                        onClick={resetShelfWidth}
+                        title="Revenir à la largeur complète"
+                        className="absolute top-2 right-4 z-20 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-light-surface-container-lowest/90 border border-light-outline-variant text-light-on-surface font-label text-[11px] hover:border-light-primary shadow-xs"
+                      >
+                        <span className="material-symbols-outlined text-[13px]">fit_screen</span>
+                        <span>Auto</span>
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Discreet Right-Edge Horizontal Resize Handle */}
+                  <div
+                    onPointerDown={handleShelfResizePointerDown}
+                    style={{ touchAction: 'none' }}
+                    title="Glisser pour ajuster la largeur de l'étagère"
+                    aria-label="Agrandir ou réduire la largeur de l'étagère"
+                    className={`flex absolute inset-y-0 my-auto -right-1 z-20 h-10 w-1.5 rounded-full cursor-ew-resize select-none transition-all after:content-[''] after:absolute after:-inset-x-3 after:-inset-y-4 ${
+                      isResizingShelf
+                        ? 'w-2 bg-light-primary opacity-100 shadow-sm'
+                        : 'bg-light-outline-variant/75 opacity-45 hover:opacity-100 hover:w-2 hover:bg-light-primary'
+                    }`}
+                  />
+                </div>
+
+                {/* Oak Shelf Plank with Shelf Label */}
+                <div className="relative -mt-2">
+                  <div
+                    style={getOakPlankTopStyle()}
+                    className="h-3 sm:h-3.5 oak-plank-top rounded-t-sm border-t border-white/30"
+                  />
+                  <div
+                    style={getOakPlankEdgeStyle()}
+                    className="h-2 sm:h-2.5 oak-plank-edge rounded-b-md shelf-shadow"
+                  />
+                  {activeNotebook.category && (
+                    <div className="relative -mt-3.5 flex justify-center pointer-events-none">
+                      <span className="px-3 py-0.5 rounded-full bg-light-surface-container-lowest/95 border border-light-outline-variant font-label text-label-sm text-light-on-surface shadow-xs">
+                        {activeNotebook.category}
+                      </span>
                     </div>
                   )}
                 </div>
-              </div>
+              </section>
 
-              {/* Primary Workspace Actions (Icon-only with tooltips) */}
-              <div className="flex flex-wrap items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={onOpenNewModal}
-                  aria-label="Nouveau carnet"
-                  title="Nouveau carnet"
-                  className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-primary text-light-on-primary hover:bg-light-primary-container transition-colors shrink-0"
-                >
-                  <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
-                    add
-                  </span>
-                </button>
+              {/* Principales Commandes Bar (Image 3 — Single Row, Zero Duplicates, Collapsible) */}
+              <aside
+                ref={commandsPanel.panelRef as React.RefObject<HTMLElement>}
+                aria-label="Principales commandes"
+                style={
+                  commandsPanel.position
+                    ? {
+                        position: 'fixed',
+                        left: `${commandsPanel.position.x}px`,
+                        top: `${commandsPanel.position.y}px`,
+                        width: 'min(520px, calc(100vw - 16px))',
+                        zIndex: 40,
+                      }
+                    : undefined
+                }
+                className={`rounded-xl bg-light-surface-container-low border p-3 sm:p-3.5 flex flex-col gap-2.5 ${
+                  commandsPanel.position
+                    ? 'border-light-primary/60 shadow-2xl'
+                    : 'w-full border-light-outline-variant shadow-xs'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <button
+                      type="button"
+                      onPointerDown={commandsPanel.handleGripPointerDown}
+                      style={{ touchAction: 'none' }}
+                      aria-label="Déplacer Principales commandes"
+                      title="Glisser pour déplacer ce bloc"
+                      className="touch-none w-8 h-8 -ml-1 rounded-md inline-flex items-center justify-center text-light-on-surface-variant hover:bg-light-surface-container cursor-grab active:cursor-grabbing shrink-0 select-none"
+                    >
+                      <span className="material-symbols-outlined text-[18px]">
+                        drag_indicator
+                      </span>
+                    </button>
+                    <h2 className="font-headline text-title-md text-light-on-surface truncate">
+                      Principales commandes
+                    </h2>
+                  </div>
 
-                {activeNotebook && (
-                  <>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {commandsPanel.position && (
+                      <button
+                        type="button"
+                        onClick={commandsPanel.resetPosition}
+                        aria-label="Réancrer Principales commandes"
+                        title="Replacer ce bloc à sa position d'origine"
+                        className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-light-surface-container-lowest border border-light-outline-variant hover:border-light-primary text-light-primary"
+                      >
+                        <span className="material-symbols-outlined text-[16px]">
+                          anchor
+                        </span>
+                      </button>
+                    )}
+
+                    {/* Collapse / Expand "Principales commandes" (Image 3 annotation) */}
+                    <button
+                      type="button"
+                      onClick={toggleCommandsCollapsed}
+                      aria-expanded={!commandsCollapsed}
+                      aria-label={
+                        commandsCollapsed
+                          ? 'Afficher Principales commandes'
+                          : 'Réduire Principales commandes'
+                      }
+                      title={
+                        commandsCollapsed
+                          ? 'Développer Principales commandes'
+                          : 'Réduire Principales commandes'
+                      }
+                      className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant hover:border-light-primary hover:text-light-primary transition-colors"
+                    >
+                      <span className="material-symbols-outlined text-[18px]">
+                        {commandsCollapsed ? 'vertical_align_bottom' : 'vertical_align_top'}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+
+                {!commandsCollapsed && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onOpenNewModal(activeNotebook.category)}
+                      aria-label="Nouveau carnet"
+                      title="Nouveau carnet sur cette étagère"
+                      className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-primary text-light-on-primary hover:bg-light-primary-container transition-colors shrink-0"
+                    >
+                      <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
+                        add
+                      </span>
+                    </button>
+
                     <button
                       type="button"
                       onClick={() =>
-                        onOpenNotebook(
-                          activeNotebook.id,
-                          'page',
-                          activePage?.id
-                        )
+                        onOpenNotebook(activeNotebook.id, 'page', activePage?.id)
                       }
-                      aria-label="Ouvrir le Carnet"
-                      title="Ouvrir en mode Carnet"
-                      className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant hover:border-light-primary hover:text-light-primary transition-colors shrink-0"
+                      aria-label="Ouvrir en mode Carnet"
+                      title="Ouvrir en mode Carnet (notes, Post-its et croquis)"
+                      className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-primary text-light-on-primary hover:bg-light-primary-container transition-colors shrink-0"
                     >
-                      <span
-                        className="material-symbols-outlined text-[19px] text-light-primary"
-                        aria-hidden="true"
-                      >
+                      <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
                         edit_note
                       </span>
                     </button>
@@ -1584,7 +1413,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                           onOpenNotebook(activeNotebook.id, 'document', activePage.id)
                         }
                         aria-label="Ouvrir en mode Courrier"
-                        title="Ouvrir en mode Courrier (traitement de texte)"
+                        title="Ouvrir en mode Courrier (traitement de texte A4)"
                         className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant hover:border-light-primary hover:text-light-primary transition-colors shrink-0"
                       >
                         <span
@@ -1615,343 +1444,119 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                         setAppearanceNotebookId(activeNotebook.id);
                       }}
                       aria-label="Apparence, matière et photo du carnet"
-                      title="Apparence, matière et photo du carnet"
+                      title="Reliure : couleur, matière photo, photo personnelle et signet"
                       className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant hover:border-light-primary hover:text-light-primary transition-colors shrink-0"
                     >
-                      <span className="material-symbols-outlined text-[18px] text-light-primary" aria-hidden="true">
+                      <span
+                        className="material-symbols-outlined text-[18px] text-light-primary"
+                        aria-hidden="true"
+                      >
                         palette
                       </span>
                     </button>
-                  </>
-                )}
-              </div>
 
-              {/* Shelf & App Utilities (Icon-only) */}
-              <div className="flex flex-wrap items-center justify-between gap-1.5 pt-2 border-t border-light-outline-variant/70">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {/* Wall Background Customization Popover */}
-                  <div ref={wallPopoverRef} className="relative">
                     <button
                       type="button"
-                      onClick={() => setShowWallPopover((v) => !v)}
-                      aria-expanded={showWallPopover}
-                      aria-label="Fond du mur"
-                      title="Fond du mur"
-                      className={`inline-flex items-center justify-center w-8 h-8 rounded-full border transition-colors shrink-0 ${
-                        showWallPopover
-                          ? 'bg-light-primary text-light-on-primary border-light-primary'
-                          : 'bg-light-surface-container-lowest text-light-on-surface border-light-outline-variant hover:border-light-primary hover:text-light-primary'
-                      }`}
+                      onClick={() => setConfirmDeleteNotebookId(activeNotebook.id)}
+                      aria-label="Supprimer ce carnet"
+                      title="Supprimer ce carnet"
+                      className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-surface-container-lowest text-light-on-surface-variant border border-light-outline-variant hover:border-light-error hover:text-light-error transition-colors shrink-0"
                     >
-                      <span className="material-symbols-outlined text-[17px]">
-                        wallpaper
+                      <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                        delete
                       </span>
                     </button>
-
-                    {showWallPopover && (
-                      <div className="absolute left-0 bottom-11 z-50 w-72 rounded-xl bg-light-surface-container-lowest border border-light-outline-variant shadow-xl p-3.5 flex flex-col gap-3">
-                        <div className="flex items-center justify-between">
-                          <span className="font-headline text-title-sm text-light-on-surface">
-                            Fond de l&apos;étagère
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => setShowWallPopover(false)}
-                            aria-label="Fermer"
-                            className="w-7 h-7 rounded-full inline-flex items-center justify-center text-light-on-surface-variant hover:bg-light-surface-container"
-                          >
-                            <span className="material-symbols-outlined text-[16px]">
-                              close
-                            </span>
-                          </button>
-                        </div>
-
-                        <div className="grid grid-cols-7 gap-1.5">
-                          {WALL_PRESETS.map((preset) => {
-                            const selected =
-                              wallStyle.mode === 'preset' &&
-                              wallStyle.presetId === preset.id;
-                            return (
-                              <button
-                                key={preset.id}
-                                type="button"
-                                onClick={() =>
-                                  updateWallStyle({ mode: 'preset', presetId: preset.id })
-                                }
-                                title={preset.label}
-                                aria-label={preset.label}
-                                style={{ backgroundColor: preset.swatch }}
-                                className={`w-8 h-8 rounded-full border border-light-outline-variant transition-transform ${
-                                  selected
-                                    ? 'ring-2 ring-light-primary ring-offset-1 scale-105'
-                                    : 'hover:scale-105'
-                                }`}
-                              />
-                            );
-                          })}
-                        </div>
-
-                        <div className="flex items-center justify-between gap-2 pt-2 border-t border-light-outline-variant/60">
-                          <label className="inline-flex items-center gap-2 font-label text-label-sm text-light-on-surface cursor-pointer">
-                            <input
-                              type="color"
-                              value={wallStyle.customColor || '#FFF1ED'}
-                              onChange={(e) =>
-                                updateWallStyle({
-                                  mode: 'custom-color',
-                                  presetId: wallStyle.presetId,
-                                  customColor: e.target.value,
-                                })
-                              }
-                              className="w-7 h-7 rounded border border-light-outline-variant cursor-pointer bg-transparent p-0"
-                            />
-                            <span>Couleur libre</span>
-                          </label>
-
-                          <button
-                            type="button"
-                            onClick={() => wallFileInputRef.current?.click()}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-light-surface-container text-light-on-surface hover:bg-light-surface-container-high font-label text-label-sm"
-                          >
-                            <span className="material-symbols-outlined text-[16px] text-light-primary">
-                              add_photo_alternate
-                            </span>
-                            <span>Photo...</span>
-                          </button>
-                        </div>
-
-                        {wallStyle.mode === 'photo' && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              updateWallStyle({ mode: 'preset', presetId: 'warm-paper' })
-                            }
-                            className="w-full py-1.5 rounded-full border border-light-outline-variant text-light-error hover:bg-light-surface-container font-label text-xs"
-                          >
-                            Retirer la photo de fond
-                          </button>
-                        )}
-
-                        {wallError && (
-                          <p className="font-body text-xs text-light-error">{wallError}</p>
-                        )}
-                      </div>
-                    )}
                   </div>
+                )}
+              </aside>
 
-                  <button
-                    type="button"
-                    onClick={toggleMiniShelfMode}
-                    aria-label="Passer en mini-étagère"
-                    title="Passer en mini-étagère"
-                    className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant hover:border-light-primary hover:text-light-primary transition-colors shrink-0"
-                  >
-                    <span className="material-symbols-outlined text-[17px]">
-                      vertical_align_top
-                    </span>
-                  </button>
+              {/* Selected Notebook Title & Pages Preview (Clean — NO duplicate action buttons) */}
+              <section
+                aria-label="Fiches du carnet sélectionné"
+                className="flex flex-col gap-3.5 pt-1"
+              >
+                {/* Clean Notebook Header: Close (×) + Title + Rename (✏️) + Page Count */}
+                <div className="flex flex-col gap-0.5">
+                  {editingNotebookId === activeNotebook.id ? (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        commitNotebookRename(activeNotebook);
+                      }}
+                      className="max-w-sm"
+                    >
+                      <input
+                        type="text"
+                        autoFocus
+                        value={renameDraft}
+                        onChange={(e) => setRenameDraft(e.target.value)}
+                        onBlur={() => commitNotebookRename(activeNotebook)}
+                        aria-label="Nouveau nom du carnet"
+                        className="w-full h-9 px-2.5 rounded-md bg-light-surface-container-lowest border border-light-primary font-headline text-title-lg text-light-on-surface focus:outline-none"
+                      />
+                    </form>
+                  ) : (
+                    <div className="flex items-center gap-2 min-w-0">
+                      <button
+                        type="button"
+                        onClick={() => onSelectNotebook('')}
+                        title="Fermer le carnet et revenir aux étagères"
+                        aria-label="Fermer le carnet et revenir aux étagères"
+                        className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-light-surface-container-high border border-light-outline-variant text-light-on-surface-variant hover:border-light-primary hover:text-light-primary transition-colors shrink-0"
+                      >
+                        <span className="material-symbols-outlined text-[18px]">
+                          close
+                        </span>
+                      </button>
 
-                  <button
-                    type="button"
-                    onClick={onOpenBackupModal}
-                    aria-label="Sauvegarde et export"
-                    title="Sauvegarde et export"
-                    className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant hover:border-light-primary hover:text-light-primary transition-colors shrink-0"
-                  >
-                    <span className="material-symbols-outlined text-[17px] text-light-tertiary">
-                      save
-                    </span>
-                  </button>
+                      <h2
+                        onClick={() => startRenamingNotebook(activeNotebook)}
+                        title="Cliquer pour renommer ce carnet"
+                        className="font-headline text-headline-md text-light-on-surface truncate cursor-pointer hover:text-light-primary transition-colors"
+                      >
+                        {activeNotebook.title}
+                      </h2>
 
-                  <button
-                    type="button"
-                    onClick={onOpenGuideModal}
-                    aria-label="Mode d'emploi"
-                    title="Mode d'emploi"
-                    className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant hover:border-light-primary hover:text-light-primary transition-colors shrink-0"
-                  >
-                    <span className="material-symbols-outlined text-[17px] text-light-primary">
-                      help_outline
-                    </span>
-                  </button>
+                      <button
+                        type="button"
+                        onClick={() => startRenamingNotebook(activeNotebook)}
+                        title="Renommer ce carnet"
+                        aria-label="Renommer ce carnet"
+                        className="inline-flex items-center justify-center w-7 h-7 rounded-full text-light-on-surface-variant hover:text-light-primary hover:bg-light-surface-container transition-colors shrink-0"
+                      >
+                        <span className="material-symbols-outlined text-[17px]">
+                          edit
+                        </span>
+                      </button>
+                    </div>
+                  )}
 
-                  <PWAInstallButton variant="inline" iconOnly />
-                </div>
-
-                <span className="font-mono text-[11px] text-light-on-surface-variant hidden xl:inline">
-                  Glissez un carnet ou le bord droit
-                </span>
-              </div>
-            </aside>
-            )}
-          </div>
-
-          {/* Shelf-only Idle State when notebooks exist & none open -> show nothing below shelf! */}
-          {!activeNotebook ? (
-            filteredNotebooks.length === 0 ? (
-              <section className="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant p-7 flex flex-col items-center text-center gap-3">
-                <span className="material-symbols-outlined text-[32px] text-light-outline">
-                  menu_book
-                </span>
-                <div className="flex flex-col gap-1">
-                  <h2 className="font-headline text-title-lg text-light-on-surface">
-                    Aucun carnet sur cette étagère
-                  </h2>
-                  <p className="font-body text-body-md text-light-on-surface-variant">
-                    Posez un nouveau carnet ici ou revenez à toutes les étagères.
+                  <p className="font-mono text-mono-sm text-light-on-surface-variant tabular-nums pl-10">
+                    {activeNotebook.pages.length}{' '}
+                    {activeNotebook.pages.length > 1 ? 'pages' : 'page'} ·{' '}
+                    {activeNotebook.updatedAtLabel}
                   </p>
                 </div>
-                <div className="flex items-center gap-2.5">
-                  {searchQuery && (
-                    <button
-                      type="button"
-                      onClick={() => onSearchChange('')}
-                      className="min-h-[36px] px-4 py-1.5 rounded-full bg-light-surface-container-high text-light-on-surface border border-light-outline-variant hover:bg-light-surface-variant font-label text-label-sm transition-colors"
-                    >
-                      Effacer la recherche
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={onOpenNewModal}
-                    className="min-h-[36px] px-4 py-1.5 rounded-full bg-light-primary text-light-on-primary hover:bg-light-primary-container font-label text-label-sm transition-colors"
-                  >
-                    Créer un carnet
-                  </button>
-                </div>
-              </section>
-            ) : null
-          ) : (
-            <>
-              {/* Desktop Split Master-Detail */}
-              <section
-                aria-label="Aperçu du carnet sélectionné"
-                className="hidden lg:grid grid-cols-12 gap-5 items-start pt-1"
-              >
-                {/* Left 5 Cols: Pages List */}
-                <div className="col-span-5 flex flex-col gap-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 min-w-0 flex-1">
-                      <span
-                        className={`w-2.5 h-6 rounded-full shrink-0 ${
-                          BINDING_COLOR_STYLES[activeNotebook.bindingColor].bgClass
-                        } ${
-                          BINDING_COLOR_STYLES[activeNotebook.bindingColor].hasBorder
-                            ? 'border border-light-outline-variant'
-                            : ''
-                        }`}
-                      />
-                      {editingNotebookId === activeNotebook.id ? (
-                        <form
-                          onSubmit={(e) => {
-                            e.preventDefault();
-                            commitNotebookRename(activeNotebook);
-                          }}
-                          className="flex-1 min-w-0"
-                        >
-                          <input
-                            type="text"
-                            autoFocus
-                            value={renameDraft}
-                            onChange={(e) => setRenameDraft(e.target.value)}
-                            onBlur={() => commitNotebookRename(activeNotebook)}
-                            aria-label="Nouveau nom du carnet"
-                            className="w-full h-9 px-2.5 rounded-md bg-light-surface-container-lowest border border-light-primary font-headline text-title-lg text-light-on-surface focus:outline-none"
-                          />
-                        </form>
-                      ) : (
-                        <>
-                          <h2
-                            onClick={() => startRenamingNotebook(activeNotebook)}
-                            title="Cliquer pour renommer ce carnet"
-                            className="font-headline text-headline-md text-light-on-surface truncate cursor-pointer hover:text-light-primary transition-colors"
-                          >
-                            {activeNotebook.title}
-                          </h2>
-                          <button
-                            type="button"
-                            onClick={() => startRenamingNotebook(activeNotebook)}
-                            title="Renommer ce carnet"
-                            aria-label="Renommer ce carnet"
-                            className="inline-flex items-center justify-center w-7 h-7 rounded-full text-light-on-surface-variant hover:text-light-primary hover:bg-light-surface-container transition-colors shrink-0"
-                          >
-                            <span className="material-symbols-outlined text-[16px]">
-                              edit
-                            </span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onSelectNotebook('')}
-                            title="Fermer le carnet et le ranger sur l'étagère"
-                            aria-label="Fermer le carnet et le ranger sur l'étagère"
-                            className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-light-surface-container-low border border-light-outline-variant text-light-on-surface-variant hover:border-light-primary hover:text-light-primary transition-colors shrink-0"
-                          >
-                            <span className="material-symbols-outlined text-[16px]">
-                              close
-                            </span>
-                          </button>
-                        </>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <span className="font-mono text-mono-sm text-light-on-surface-variant tabular-nums mr-1">
-                        {activeNotebook.pages.length}{' '}
-                        {activeNotebook.pages.length > 1 ? 'pages' : 'page'}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => onAddPage(activeNotebook.id)}
-                        title="Ajouter une nouvelle page vierge"
-                        aria-label="Ajouter une nouvelle page vierge"
-                        className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-light-surface-container-low border border-light-outline-variant text-light-on-surface hover:border-light-primary hover:text-light-primary transition-colors"
-                      >
-                        <span className="material-symbols-outlined text-[18px]">add</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setCoverPhotoError(null);
-                          setAppearanceNotebookId(activeNotebook.id);
-                        }}
-                        title="Apparence, matière et photo du carnet"
-                        aria-label="Apparence, matière et photo du carnet"
-                        className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-light-surface-container-low border border-light-outline-variant text-light-on-surface hover:border-light-primary hover:text-light-primary transition-colors"
-                      >
-                        <span className="material-symbols-outlined text-[17px]">
-                          palette
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDeleteNotebookId(activeNotebook.id)}
-                        title="Supprimer ce carnet"
-                        aria-label="Supprimer ce carnet"
-                        className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-light-surface-container-low border border-light-outline-variant text-light-on-surface-variant hover:border-light-error hover:text-light-error transition-colors"
-                      >
-                        <span className="material-symbols-outlined text-[17px]">
-                          delete
-                        </span>
-                      </button>
-                    </div>
-                  </div>
 
-                  {visiblePages.length === 0 ? (
-                    <div className="p-6 rounded-lg bg-light-surface-container-lowest border border-dashed border-light-outline-variant flex flex-col items-center text-center gap-3">
-                      <p className="font-body text-body-md text-light-on-surface-variant">
-                        Ce carnet ne contient pas encore de fiche.
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => onAddPage(activeNotebook.id)}
-                        className="inline-flex items-center gap-1.5 min-h-[40px] px-4 py-2 rounded-full bg-light-primary text-light-on-primary font-label text-label-lg"
-                      >
-                        <span className="material-symbols-outlined text-[18px]">add</span>
-                        <span>Créer une page vierge</span>
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="flex flex-col gap-3">
-                      {visiblePages.map((page) => {
+                {/* Desktop Split: Pages List + Clickable Live Paper Sheet Preview */}
+                <div className="hidden lg:grid grid-cols-12 gap-5 items-start">
+                  <div className="col-span-5 flex flex-col gap-3">
+                    {visiblePages.length === 0 ? (
+                      <div className="p-6 rounded-lg bg-light-surface-container-lowest border border-dashed border-light-outline-variant flex flex-col items-center text-center gap-3">
+                        <p className="font-body text-body-md text-light-on-surface-variant">
+                          Ce carnet ne contient pas encore de fiche.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => onAddPage(activeNotebook.id)}
+                          className="inline-flex items-center gap-1.5 min-h-[38px] px-4 py-2 rounded-full bg-light-primary text-light-on-primary font-label text-label-sm"
+                        >
+                          <span className="material-symbols-outlined text-[18px]">add</span>
+                          <span>Créer une page vierge</span>
+                        </button>
+                      </div>
+                    ) : (
+                      visiblePages.map((page) => {
                         const isPageSelected = activePage?.id === page.id;
                         return (
                           <div
@@ -2007,347 +1612,181 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                             </button>
                           </div>
                         );
-                      })}
+                      })
+                    )}
+                  </div>
+
+                  {/* Right 7 Cols: Live Paper Sheet Preview (Double-click / click title to write) */}
+                  {activePage ? (
+                    <article
+                      onClick={() =>
+                        onOpenNotebook(activeNotebook.id, 'page', activePage.id)
+                      }
+                      title="Cliquer pour ouvrir cette feuille en écriture"
+                      className={`col-span-7 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant hover:border-light-primary shadow-sm p-5 sm:p-6 flex flex-col gap-3.5 cursor-pointer transition-colors ${
+                        activePage.paperType === 'dotted'
+                          ? 'dot-paper'
+                          : activePage.paperType === 'lined'
+                            ? 'lined-paper'
+                            : ''
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2 border-b border-light-outline-variant pb-3">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {activePage.tags.length > 0 ? (
+                            activePage.tags.map((tag) => (
+                              <span
+                                key={tag}
+                                className="px-2.5 py-0.5 rounded-full bg-light-surface-container text-light-on-surface font-label text-label-sm"
+                              >
+                                #{tag}
+                              </span>
+                            ))
+                          ) : (
+                            <span className="font-mono text-mono-sm text-light-on-surface-variant">
+                              {activePage.timestampLabel}
+                            </span>
+                          )}
+                        </div>
+                        <span className="font-mono text-[11px] text-light-outline">
+                          Cliquer pour écrire
+                        </span>
+                      </div>
+
+                      <h3 className="font-headline text-headline-lg text-light-on-surface text-balance">
+                        {activePage.title || 'Page vierge'}
+                      </h3>
+                      <p className="font-body text-body-lg text-light-on-surface-variant max-w-prose text-pretty">
+                        {activePage.body ||
+                          'Feuille vierge prête pour écrire, dessiner au stylet ou ajouter une liste.'}
+                      </p>
+
+                      {activePage.checklist.length > 0 && (
+                        <ul
+                          onClick={(e) => e.stopPropagation()}
+                          className="flex flex-col gap-2 bg-light-surface-container-low p-4 rounded-md border border-light-outline-variant"
+                        >
+                          {activePage.checklist.slice(0, 4).map((item) => (
+                            <li key={item.id}>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onToggleChecklistItem(
+                                    activeNotebook.id,
+                                    activePage.id,
+                                    item.id
+                                  )
+                                }
+                                className="flex items-center gap-2.5 text-left w-full group"
+                              >
+                                <span
+                                  className={`material-symbols-outlined text-[20px] ${
+                                    item.checked
+                                      ? 'material-symbols-filled text-light-primary'
+                                      : 'text-light-on-surface-variant group-hover:text-light-primary'
+                                  }`}
+                                >
+                                  {item.checked ? 'check_box' : 'check_box_outline_blank'}
+                                </span>
+                                <span
+                                  className={`font-body text-body-md ${
+                                    item.checked
+                                      ? 'text-light-on-surface-variant line-through'
+                                      : 'text-light-on-surface'
+                                  }`}
+                                >
+                                  {item.text}
+                                </span>
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </article>
+                  ) : (
+                    <div className="col-span-7 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant p-8 flex flex-col items-center justify-center text-center gap-4">
+                      <p className="font-body text-body-lg text-light-on-surface-variant">
+                        Créez une nouvelle fiche pour commencer à écrire dans ce carnet.
+                      </p>
                     </div>
                   )}
                 </div>
 
-                {/* Right 7 Cols: Live Dotted-Paper Sheet Preview */}
-                {activePage ? (
-                  <article
-                    className={`col-span-7 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant shadow-sm p-5 sm:p-6 flex flex-col gap-3.5 ${
-                      activePage.paperType === 'dotted'
-                        ? 'dot-paper'
-                        : activePage.paperType === 'lined'
-                          ? 'lined-paper'
-                          : ''
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2 border-b border-light-outline-variant pb-3">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {activePage.tags.length > 0 ? (
-                          activePage.tags.map((tag) => (
-                            <span
-                              key={tag}
-                              className="px-2.5 py-0.5 rounded-full bg-light-surface-container text-light-on-surface font-label text-label-sm"
-                            >
-                              #{tag}
-                            </span>
-                          ))
-                        ) : (
-                          <span className="font-mono text-mono-sm text-light-on-surface-variant">
-                            {activePage.timestampLabel}
-                          </span>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onOpenNotebook(activeNotebook.id, 'document', activePage.id)
-                          }
-                          aria-label="Ouvrir en mode Courrier"
-                          title="Ouvrir en mode Courrier (traitement de texte)"
-                          className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-surface-container-low text-light-on-surface border border-light-outline-variant hover:border-light-primary transition-colors"
-                        >
-                          <span
-                            className="material-symbols-outlined text-[18px] text-light-primary"
-                            aria-hidden="true"
-                          >
-                            article
-                          </span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onOpenNotebook(activeNotebook.id, 'page', activePage.id)
-                          }
-                          aria-label="Ouvrir la fiche en mode Carnet"
-                          title="Ouvrir la fiche en mode Carnet"
-                          className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-primary text-light-on-primary hover:bg-light-primary-container transition-colors"
-                        >
-                          <span
-                            className="material-symbols-outlined text-[18px]"
-                            aria-hidden="true"
-                          >
-                            edit_note
-                          </span>
-                        </button>
-                      </div>
-                    </div>
-
-                    <h3 className="font-headline text-headline-lg text-light-on-surface text-balance">
-                      {activePage.title || 'Page vierge'}
-                    </h3>
-                    <p className="font-body text-body-lg text-light-on-surface-variant max-w-prose text-pretty">
-                      {activePage.body ||
-                        'Feuille vierge prête pour écrire, dessiner au stylet ou ajouter une liste.'}
-                    </p>
-
-                    {activePage.checklist.length > 0 && (
-                      <ul className="flex flex-col gap-2 bg-light-surface-container-low p-4 rounded-md border border-light-outline-variant">
-                        {activePage.checklist.slice(0, 4).map((item) => (
-                          <li key={item.id}>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                onToggleChecklistItem(
-                                  activeNotebook.id,
-                                  activePage.id,
-                                  item.id
-                                )
-                              }
-                              className="flex items-center gap-2.5 text-left w-full group"
-                            >
-                              <span
-                                className={`material-symbols-outlined text-[20px] ${
-                                  item.checked
-                                    ? 'material-symbols-filled text-light-primary'
-                                    : 'text-light-on-surface-variant group-hover:text-light-primary'
-                                }`}
-                              >
-                                {item.checked ? 'check_box' : 'check_box_outline_blank'}
-                              </span>
-                              <span
-                                className={`font-body text-body-md ${
-                                  item.checked
-                                    ? 'text-light-on-surface-variant line-through'
-                                    : 'text-light-on-surface'
-                                }`}
-                              >
-                                {item.text}
-                              </span>
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </article>
-                ) : (
-                  <div className="col-span-7 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant p-8 flex flex-col items-center justify-center text-center gap-4">
-                    <p className="font-body text-body-lg text-light-on-surface-variant">
-                      Créez une nouvelle fiche pour commencer à écrire dans ce carnet.
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => onAddPage(activeNotebook.id)}
-                      aria-label="Nouvelle page vierge"
-                      title="Nouvelle page vierge"
-                      className="inline-flex items-center justify-center w-11 h-11 rounded-full bg-light-primary text-light-on-primary hover:bg-light-primary-container"
-                    >
-                      <span className="material-symbols-outlined text-[22px]">note_add</span>
-                    </button>
-                  </div>
-                )}
-              </section>
-
-              {/* Mobile / Tablet Preview Stack */}
-              <section
-                aria-labelledby="active-mobile-title"
-                className="flex lg:hidden flex-col gap-4"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="min-w-0 flex-1">
-                    {editingNotebookId === activeNotebook.id ? (
-                      <form
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          commitNotebookRename(activeNotebook);
-                        }}
-                      >
-                        <input
-                          type="text"
-                          autoFocus
-                          value={renameDraft}
-                          onChange={(e) => setRenameDraft(e.target.value)}
-                          onBlur={() => commitNotebookRename(activeNotebook)}
-                          aria-label="Nouveau nom du carnet"
-                          className="w-full h-9 px-2.5 rounded-md bg-light-surface-container-lowest border border-light-primary font-headline text-title-md text-light-on-surface focus:outline-none"
-                        />
-                      </form>
-                    ) : (
-                      <div className="flex items-center gap-1 min-w-0">
-                        <h2
-                          id="active-mobile-title"
-                          onClick={() => startRenamingNotebook(activeNotebook)}
-                          className="font-headline text-headline-md text-light-on-surface truncate cursor-pointer"
-                        >
-                          {activeNotebook.title}
-                        </h2>
-                        <button
-                          type="button"
-                          onClick={() => startRenamingNotebook(activeNotebook)}
-                          title="Renommer le carnet"
-                          aria-label="Renommer le carnet"
-                          className="inline-flex items-center justify-center w-7 h-7 rounded-full text-light-on-surface-variant hover:text-light-primary shrink-0"
-                        >
-                          <span className="material-symbols-outlined text-[16px]">
-                            edit
-                          </span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onSelectNotebook('')}
-                          title="Fermer le carnet et le ranger sur l'étagère"
-                          aria-label="Fermer le carnet et le ranger sur l'étagère"
-                          className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-light-surface-container-low border border-light-outline-variant text-light-on-surface-variant hover:border-light-primary hover:text-light-primary shrink-0"
-                        >
-                          <span className="material-symbols-outlined text-[16px]">
-                            close
-                          </span>
-                        </button>
-                      </div>
-                    )}
-                    <p className="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">
-                      {activeNotebook.pages.length}{' '}
-                      {activeNotebook.pages.length > 1 ? 'pages' : 'page'} ·{' '}
-                      {activeNotebook.updatedAtLabel}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => setConfirmDeleteNotebookId(activeNotebook.id)}
-                      aria-label="Supprimer le carnet"
-                      title="Supprimer le carnet"
-                      className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-light-surface-container-high text-light-on-surface-variant border border-light-outline-variant hover:text-light-error"
-                    >
-                      <span className="material-symbols-outlined text-[17px]">
-                        delete
+                {/* Mobile / Tablet Preview Cards (Clean, click card to open page) */}
+                <div className="flex lg:hidden flex-col gap-2.5">
+                  {visiblePages.length === 0 ? (
+                    <div className="p-4 rounded-lg bg-light-surface-container-lowest border border-dashed border-light-outline-variant flex items-center justify-between gap-2.5">
+                      <span className="font-body text-body-md text-light-on-surface-variant">
+                        Aucune fiche pour le moment.
                       </span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCoverPhotoError(null);
-                        setAppearanceNotebookId(activeNotebook.id);
-                      }}
-                      aria-label="Apparence, matière et photo du carnet"
-                      title="Apparence, matière et photo du carnet"
-                      className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-light-surface-container-high text-light-on-surface border border-light-outline-variant hover:border-light-primary"
-                    >
-                      <span className="material-symbols-outlined text-[17px] text-light-primary">
-                        palette
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onAddPage(activeNotebook.id)}
-                      aria-label="Nouvelle page vierge"
-                      title="Nouvelle page vierge"
-                      className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-light-surface-container-high text-light-on-surface border border-light-outline-variant"
-                    >
-                      <span className="material-symbols-outlined text-[17px]">
-                        note_add
-                      </span>
-                    </button>
-                    {activePage && (
                       <button
                         type="button"
-                        onClick={() =>
-                          onOpenNotebook(activeNotebook.id, 'document', activePage.id)
-                        }
-                        aria-label="Ouvrir en mode Courrier"
-                        title="Ouvrir en mode Courrier"
-                        className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-light-surface-container-high text-light-on-surface border border-light-outline-variant"
+                        onClick={() => onAddPage(activeNotebook.id)}
+                        className="min-h-[34px] px-3 py-1 rounded-full bg-light-primary text-light-on-primary font-label text-label-sm shrink-0"
                       >
-                        <span className="material-symbols-outlined text-[17px] text-light-primary">
-                          article
-                        </span>
+                        + Page vierge
                       </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onOpenNotebook(
-                          activeNotebook.id,
-                          'page',
-                          activeNotebook.activePageId
-                        )
-                      }
-                      aria-label="Ouvrir le Carnet"
-                      title="Ouvrir en mode Carnet"
-                      className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-primary text-light-on-primary shrink-0"
-                    >
-                      <span
-                        className="material-symbols-outlined text-[18px]"
-                        aria-hidden="true"
-                      >
-                        edit_note
-                      </span>
-                    </button>
-                  </div>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {visiblePages.map((page) => (
+                        <div
+                          key={page.id}
+                          className="relative rounded-lg bg-light-surface-container-lowest border border-light-outline-variant hover:border-light-primary shadow-sm flex flex-col transition-colors"
+                        >
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onOpenNotebook(activeNotebook.id, 'page', page.id)
+                            }
+                            className="text-left p-3.5 pr-10 flex flex-col gap-1 w-full"
+                          >
+                            <div className="flex items-center justify-between w-full">
+                              <span
+                                className={`font-mono text-mono-sm tabular-nums ${
+                                  activePage?.id === page.id
+                                    ? 'text-light-primary'
+                                    : 'text-light-on-surface-variant'
+                                }`}
+                              >
+                                Page {page.pageNumber}
+                              </span>
+                              <span className="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">
+                                {page.updatedAtLabel}
+                              </span>
+                            </div>
+                            <h3 className="font-headline text-title-md text-light-on-surface">
+                              {page.title || 'Page vierge'}
+                            </h3>
+                            <p className="text-body-md text-light-on-surface-variant text-pretty line-clamp-2">
+                              {page.body || 'Feuille vierge prête à écrire.'}
+                            </p>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onDeletePage(activeNotebook.id, page.id)
+                            }
+                            aria-label={`Supprimer la fiche ${page.title || page.pageNumber}`}
+                            title="Supprimer cette fiche"
+                            className="absolute top-2.5 right-2 w-8 h-8 rounded-full inline-flex items-center justify-center text-light-outline hover:text-light-error hover:bg-light-surface-container"
+                          >
+                            <span className="material-symbols-outlined text-[18px]">
+                              delete_outline
+                            </span>
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
-
-                {visiblePages.length === 0 ? (
-                  <div className="p-4 rounded-lg bg-light-surface-container-lowest border border-dashed border-light-outline-variant flex items-center justify-between gap-2.5">
-                    <span className="font-body text-body-md text-light-on-surface-variant">
-                      Aucune fiche pour le moment.
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => onAddPage(activeNotebook.id)}
-                      className="min-h-[34px] px-3 py-1 rounded-full bg-light-primary text-light-on-primary font-label text-label-sm shrink-0"
-                    >
-                      + Page vierge
-                    </button>
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    {visiblePages.map((page) => (
-                      <div
-                        key={page.id}
-                        className="relative rounded-lg bg-light-surface-container-lowest border border-light-outline-variant hover:border-light-primary shadow-sm flex flex-col transition-colors"
-                      >
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onOpenNotebook(activeNotebook.id, 'page', page.id)
-                          }
-                          className="text-left p-3 pr-9 flex flex-col gap-1 w-full"
-                        >
-                          <div className="flex items-center justify-between w-full">
-                            <span
-                              className={`font-mono text-mono-sm tabular-nums ${
-                                activePage?.id === page.id
-                                  ? 'text-light-primary'
-                                  : 'text-light-on-surface-variant'
-                              }`}
-                            >
-                              Page {page.pageNumber}
-                            </span>
-                            <span className="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">
-                              {page.updatedAtLabel}
-                            </span>
-                          </div>
-                          <h3 className="font-headline text-title-md text-light-on-surface">
-                            {page.title || 'Page vierge'}
-                          </h3>
-                          <p className="text-body-md text-light-on-surface-variant text-pretty line-clamp-2">
-                            {page.body || 'Feuille vierge prête à écrire.'}
-                          </p>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onDeletePage(activeNotebook.id, page.id)
-                          }
-                          aria-label={`Supprimer la fiche ${page.title || page.pageNumber}`}
-                          className="absolute top-2.5 right-2 w-8 h-8 rounded-full inline-flex items-center justify-center text-light-outline hover:text-light-error hover:bg-light-surface-container"
-                        >
-                          <span className="material-symbols-outlined text-[18px]">
-                            delete_outline
-                          </span>
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
               </section>
             </>
           )}
         </div>
       </main>
+
+      {renderNewShelfModal()}
 
       {/* Confirm Delete Notebook Modal */}
       {notebookPendingDelete && (
@@ -2404,6 +1843,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
           </div>
         </div>
       )}
+
       {/* Confirm Delete Shelf Modal */}
       {confirmDeleteShelfName !== null && (
         <div
@@ -2533,6 +1973,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
           </div>
         </div>
       )}
+
       {/* Notebook Appearance / Material / Cover Photo Dialog */}
       {(() => {
         const appearanceNb = appearanceNotebookId
@@ -2577,7 +2018,6 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                 </button>
               </div>
 
-              {/* Binding Color Swatches */}
               <div className="flex flex-col gap-1.5">
                 <span className="font-label text-label-sm text-light-on-surface">
                   Couleur
@@ -2611,7 +2051,6 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                 </div>
               </div>
 
-              {/* Photographic Binding Material */}
               <div className="flex flex-col gap-1.5">
                 <span className="font-label text-label-sm text-light-on-surface">
                   Matière de la tranche
@@ -2647,7 +2086,6 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                 </div>
               </div>
 
-              {/* Custom Photo & Bookmark Ribbon */}
               <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-light-outline-variant/70">
                 <div className="flex items-center gap-2">
                   <button

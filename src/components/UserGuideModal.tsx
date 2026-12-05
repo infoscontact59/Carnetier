@@ -26,34 +26,34 @@ const GUIDE_CHAPTERS: GuideChapter[] = [
     id: 'shelf',
     label: 'Étagère',
     icon: 'menu_book',
-    heading: "Prendre en main l'étagère",
+    heading: "Prendre en main vos étagères",
     intro:
-      'Votre bibliothèque réunit tous vos carnets sur une planche en chêne réaliste. Rangez-les, personnalisez leur reliure et gardez l’écran épuré quand tout est fermé.',
+      'Votre bibliothèque présente toutes vos étagères en chêne classées par thème. Touchez un carnet pour ouvrir ses fiches et ses commandes principales.',
     steps: [
       {
-        icon: 'touch_app',
-        title: 'Ouvrir ou refermer un carnet',
+        icon: 'bookmarks',
+        title: 'Nouvelle étagère et nouveaux carnets',
         description:
-          'Touchez un carnet pour afficher ses fiches et ses actions, ou double-cliquez dessus pour entrer directement en écriture. Cliquez sur × pour le ranger sur l’étagère.',
-        tip: 'Lorsque tous les carnets sont fermés, seule l’étagère reste visible.',
+          'Le bouton « + » en haut à droite crée une nouvelle étagère. Pour poser un nouveau carnet sur une étagère précise, touchez l’emplacement en pointillés « + » directement sur sa planche.',
+      },
+      {
+        icon: 'touch_app',
+        title: 'Ouvrir un carnet et Principales commandes',
+        description:
+          'Touchez un carnet pour afficher ses fiches et la barre « Principales commandes » (déplaçable par sa poignée et réductible avec la flèche du haut). Double-cliquez sur un carnet pour ouvrir directement sa page.',
+        tip: 'Cliquez sur × à côté du titre du carnet pour le refermer et retrouver toutes vos étagères.',
       },
       {
         icon: 'swap_horiz',
-        title: 'Réorganiser et ajuster la largeur',
+        title: 'Réorganiser les carnets et ajuster la largeur',
         description:
-          'Maintenez la tranche d’un carnet et faites-la glisser vers la gauche ou la droite pour changer sa place. Tirez la discrète poignée sur le bord droit pour ajuster la largeur de l’étagère.',
+          'Maintenez la tranche d’un carnet pour le déplacer vers la gauche ou la droite. Quand un carnet est ouvert, glissez le bord droit de son étagère pour ajuster sa largeur.',
       },
       {
         icon: 'palette',
-        title: 'Matières photo, fond du mur et mini-étagère',
+        title: 'Reliures photo, fond du mur et sauvegarde',
         description:
-          'Utilisez l’icône palette d’un carnet pour choisir sa couleur, sa matière (Cuir, Lin, Toile, Kraft) ou une photo personnelle. Le menu Réglages permet aussi de changer le fond du mur ou passer en mini-étagère.',
-      },
-      {
-        icon: 'bookmarks',
-        title: 'Étagères par thème',
-        description:
-          'Créez vos propres étagères avec « + Étagère ». Pour supprimer une étagère avec ×, une confirmation vous propose de déplacer d’abord les carnets qu’elle contient.',
+          'L’icône palette dans Principales commandes personnalise la reliure d’un carnet (couleur, Cuir, Lin, Toile, Kraft ou photo personnelle). L’icône Réglages en haut change le fond du mur, la sauvegarde ou l’installation.',
       },
     ],
   },
@@ -79,10 +79,10 @@ const GUIDE_CHAPTERS: GuideChapter[] = [
           'Sélectionnez Stylo, Surligneur ou Gomme dans la barre du bas pour annoter ou dessiner directement par-dessus toute la page.',
       },
       {
-        icon: 'height',
-        title: 'Papier, hauteur et import',
+        icon: 'open_in_full',
+        title: 'Papier, dimensions et import',
         description:
-          'Alternez entre papier Pointillé, Ligné ou Vierge, agrandissez la feuille en largeur ou en hauteur (- / +) et importez un fichier (.txt, .docx, .doc, .html, .rtf) en un clic.',
+          'Alternez entre papier Pointillé, Ligné ou Vierge, élargissez la feuille depuis la barre du haut, ajustez sa hauteur en bas de page (- / +) et importez un fichier (.txt, .docx, .doc, .html, .rtf) en un clic.',
       },
       {
         icon: 'drag_indicator',

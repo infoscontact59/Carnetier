@@ -17,6 +17,7 @@ import { compressImageFileToDataUrl } from '../utils/storage';
 
 interface NewNotebookModalProps {
   categories: string[];
+  defaultCategory?: ShelfCategory;
   onAddCategory: (name: string) => void;
   onClose: () => void;
   onCreate: (payload: {
@@ -48,6 +49,7 @@ const PAPER_CHOICES: Array<{ id: PaperType; label: string; icon: string }> = [
 
 export const NewNotebookModal: React.FC<NewNotebookModalProps> = ({
   categories,
+  defaultCategory,
   onAddCategory,
   onClose,
   onCreate,
@@ -61,7 +63,11 @@ export const NewNotebookModal: React.FC<NewNotebookModalProps> = ({
   );
   const [coverPhotoError, setCoverPhotoError] = useState<string | null>(null);
   const [defaultPaper, setDefaultPaper] = useState<PaperType>('dotted');
-  const [category, setCategory] = useState<ShelfCategory>(categories[0] || '');
+  const [category, setCategory] = useState<ShelfCategory>(
+    defaultCategory && categories.includes(defaultCategory)
+      ? defaultCategory
+      : categories[0] || ''
+  );
   const [startCompletelyBlank, setStartCompletelyBlank] = useState<boolean>(false);
   const [addingShelf, setAddingShelf] = useState(false);
   const [newShelfName, setNewShelfName] = useState('');

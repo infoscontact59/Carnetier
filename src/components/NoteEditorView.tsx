@@ -1003,15 +1003,6 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
                   >
                     <span className="material-symbols-outlined text-[15px]">edit</span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={onBackToShelf}
-                    aria-label="Fermer le carnet"
-                    title="Fermer le carnet"
-                    className="inline-flex items-center justify-center w-6 h-6 rounded-full text-light-on-surface-variant hover:text-light-error hover:bg-light-surface-container transition-colors shrink-0"
-                  >
-                    <span className="material-symbols-outlined text-[16px]">close</span>
-                  </button>
                 </div>
               )}
 
@@ -1155,18 +1146,6 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
 
             <button
               type="button"
-              onClick={() => adjustSheetHeight(240)}
-              title="Agrandir la hauteur de la feuille (+240 px)"
-              aria-label="Agrandir la hauteur de la feuille"
-              className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-light-surface-container-low text-light-on-surface border border-light-outline-variant hover:border-light-primary transition-colors shrink-0"
-            >
-              <span className="material-symbols-outlined text-[17px] text-light-primary" aria-hidden="true">
-                height
-              </span>
-            </button>
-
-            <button
-              type="button"
               onClick={cyclePaperType}
               aria-label={`Changer le papier (${paperMeta.label})`}
               title={`Papier : ${paperMeta.label} (cliquer pour changer)`}
@@ -1247,61 +1226,6 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
                   role="menu"
                   className="absolute right-0 mt-2 w-72 rounded-xl bg-light-surface-container-lowest border border-light-outline-variant shadow-xl p-1.5 flex flex-col gap-0.5 z-50"
                 >
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={handleOpenDocumentMode}
-                    className="w-full text-left px-3 py-2.5 rounded-lg hover:bg-light-surface-container flex items-center gap-2.5 text-light-on-surface transition-colors"
-                  >
-                    <span className="material-symbols-outlined text-[20px] text-light-primary">
-                      article
-                    </span>
-                    <div className="flex flex-col">
-                      <span className="font-label text-label-sm">
-                        Transférer en Courrier
-                      </span>
-                      <span className="font-body text-xs text-light-on-surface-variant">
-                        Ouvrir dans le traitement de texte
-                      </span>
-                    </div>
-                  </button>
-
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={handleExportPdf}
-                    className="w-full text-left px-3 py-2.5 rounded-lg hover:bg-light-surface-container flex items-center gap-2.5 text-light-on-surface transition-colors"
-                  >
-                    <span className="material-symbols-outlined text-[20px] text-light-primary">
-                      picture_as_pdf
-                    </span>
-                    <div className="flex flex-col">
-                      <span className="font-label text-label-sm">
-                        Télécharger en PDF (.pdf)
-                      </span>
-                      <span className="font-body text-xs text-light-on-surface-variant">
-                        Enregistrer dans un dossier
-                      </span>
-                    </div>
-                  </button>
-
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={handlePrint}
-                    className="w-full text-left px-3 py-2.5 rounded-lg hover:bg-light-surface-container flex items-center gap-2.5 text-light-on-surface transition-colors"
-                  >
-                    <span className="material-symbols-outlined text-[20px] text-light-on-surface-variant">
-                      print
-                    </span>
-                    <div className="flex flex-col">
-                      <span className="font-label text-label-sm">Imprimer</span>
-                      <span className="font-body text-xs text-light-on-surface-variant">
-                        Envoyer sur l&apos;imprimante
-                      </span>
-                    </div>
-                  </button>
-
                   <button
                     type="button"
                     role="menuitem"

@@ -31,9 +31,11 @@ function modeToScreen(mode: NotebookMode): ActiveScreen {
 export default function App() {
   const [state, setState] = useState<CarnetierState>(() => loadCarnetierState());
   const [screen, setScreen] = useState<ActiveScreen>('shelf');
-  const [activeFilter, setActiveFilter] = useState<'all' | ShelfCategory>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [showNewModal, setShowNewModal] = useState(false);
+  const [newModalCategory, setNewModalCategory] = useState<string | undefined>(
+    undefined
+  );
   const [showBackupModal, setShowBackupModal] = useState(false);
   const [showGuideModal, setShowGuideModal] = useState(false);
   const appContainerRef = useRef<HTMLDivElement | null>(null);
@@ -164,9 +166,6 @@ export default function App() {
         lastBackupTime: prev.autoBackup ? formatCurrentTime() : prev.lastBackupTime,
       };
     });
-    if (activeFilter === catName) {
-      setActiveFilter('all');
-    }
   };
 
   const handleCreateNotebook = (payload: {
@@ -478,9 +477,7 @@ export default function App() {
           notebooks={state.notebooks}
           categories={state.categories}
           selectedNotebookId={state.selectedNotebookId}
-          activeFilter={activeFilter}
           searchQuery={searchQuery}
-          onSelectFilter={setActiveFilter}
           onAddCategory={handleAddCategory}
           onDeleteCategory={handleDeleteCategory}
           onSearchChange={setSearchQuery}
@@ -488,7 +485,10 @@ export default function App() {
           onSelectPageInNotebook={handleSelectPageInNotebook}
           onToggleChecklistItem={handleToggleChecklistItem}
           onOpenNotebook={handleOpenNotebook}
-          onOpenNewModal={() => setShowNewModal(true)}
+          onOpenNewModal={(defaultCat) => {
+            setNewModalCategory(defaultCat);
+            setShowNewModal(true);
+          }}
           onOpenBackupModal={() => setShowBackupModal(true)}
           onOpenGuideModal={() => setShowGuideModal(true)}
           onAddPage={(id) => handleAddPage(id, true)}
@@ -543,8 +543,12 @@ export default function App() {
       {showNewModal && (
         <NewNotebookModal
           categories={state.categories}
+          defaultCategory={newModalCategory}
           onAddCategory={handleAddCategory}
-          onClose={() => setShowNewModal(false)}
+          onClose={() => {
+            setShowNewModal(false);
+            setNewModalCategory(undefined);
+          }}
           onCreate={handleCreateNotebook}
         />
       )}
@@ -561,7 +565,10 @@ export default function App() {
       {showGuideModal && (
         <UserGuideModal
           onClose={() => setShowGuideModal(false)}
-          onOpenNewNotebook={() => setShowNewModal(true)}
+          onOpenNewNotebook={() => {
+            setNewModalCategory(undefined);
+            setShowNewModal(true);
+          }}
         />
       )}
     </div>
