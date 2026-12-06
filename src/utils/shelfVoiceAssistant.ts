@@ -54,14 +54,29 @@ export async function requestShelfVoiceAssistantTurn(
   transcript: string,
   notebooks: Notebook[]
 ): Promise<ShelfVoiceAssistantResult> {
-  const response = await fetch('/api/shelf-voice-assistant', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      transcript,
-      notebooks: buildRichShelfCatalog(notebooks),
-    }),
-  });
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), 45_000);
+  let response: Response;
+  try {
+    response = await fetch('/api/shelf-voice-assistant', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        transcript,
+        notebooks: buildRichShelfCatalog(notebooks),
+      }),
+      signal: controller.signal,
+    });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new Error(
+        'La recherche a pris plus de 45 secondes. Veuillez réessayer.'
+      );
+    }
+    throw err;
+  } finally {
+    window.clearTimeout(timeoutId);
+  }
 
   const data = (await response.json().catch(() => ({}))) as Partial<
     ShelfVoiceAssistantResult

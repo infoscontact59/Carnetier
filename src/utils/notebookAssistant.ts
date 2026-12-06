@@ -424,17 +424,39 @@ export function serializeNotebookForAssistant(notebook: Notebook) {
   };
 }
 
+async function postJsonWithTimeout(
+  url: string,
+  body: unknown,
+  timeoutMs = 45_000
+): Promise<Response> {
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new Error(
+        'La recherche a pris plus de 45 secondes. Veuillez réessayer.'
+      );
+    }
+    throw err;
+  } finally {
+    window.clearTimeout(timeoutId);
+  }
+}
+
 export async function requestNotebookAnalysis(
   notebook: Notebook,
   userQuestion?: string
 ): Promise<NotebookAssistantAnalysis> {
-  const response = await fetch('/api/notebook-assistant', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      notebook: serializeNotebookForAssistant(notebook),
-      userQuestion: userQuestion?.trim() || '',
-    }),
+  const response = await postJsonWithTimeout('/api/notebook-assistant', {
+    notebook: serializeNotebookForAssistant(notebook),
+    userQuestion: userQuestion?.trim() || '',
   });
 
   const data = (await response.json().catch(() => ({}))) as {
@@ -459,14 +481,10 @@ export async function requestNotebookQuickAction(
   notebook: Notebook,
   shortcut: QuickActionShortcut
 ): Promise<NotebookQuickActionResponse> {
-  const response = await fetch('/api/notebook-quick-action', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      notebook: serializeNotebookForAssistant(notebook),
-      actionLabel: shortcut.label,
-      instruction: shortcut.instruction,
-    }),
+  const response = await postJsonWithTimeout('/api/notebook-quick-action', {
+    notebook: serializeNotebookForAssistant(notebook),
+    actionLabel: shortcut.label,
+    instruction: shortcut.instruction,
   });
 
   const data = (await response.json().catch(() => ({}))) as {

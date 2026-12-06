@@ -43,6 +43,7 @@ function createGeminiClient(): GoogleGenAI {
   return new GoogleGenAI({
     apiKey: process.env.GEMINI_API_KEY,
     httpOptions: {
+      timeout: 45_000,
       headers: {
         'User-Agent': 'aistudio-build',
       },
@@ -165,6 +166,50 @@ function parseSafeJsonObject(raw?: string): Record<string, unknown> {
     .replace(/\s*```$/i, '')
     .trim();
   return JSON.parse(unwrapped || '{}') as Record<string, unknown>;
+}
+
+function extractTagBlock(raw: string, tagName: string): string {
+  const escaped = tagName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const fullMatch = new RegExp(
+    `\\[${escaped}\\]([\\s\\S]*?)\\[\\/${escaped}\\]`,
+    'i'
+  ).exec(raw);
+  if (fullMatch && typeof fullMatch[1] === 'string') {
+    return fullMatch[1].trim();
+  }
+  const openOnlyMatch = new RegExp(
+    `\\[${escaped}\\]([\\s\\S]*?)(?=\\[[A-Z0-9_]+\\]|$)`,
+    'i'
+  ).exec(raw);
+  if (openOnlyMatch && typeof openOnlyMatch[1] === 'string') {
+    return openOnlyMatch[1].trim();
+  }
+  return '';
+}
+
+function parseSafeJsonArray(raw: string): unknown[] {
+  const cleaned = raw
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  if (!cleaned) return [];
+  try {
+    const parsed = JSON.parse(cleaned);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    const start = cleaned.indexOf('[');
+    const end = cleaned.lastIndexOf(']');
+    if (start !== -1 && end > start) {
+      try {
+        const sliced = JSON.parse(cleaned.slice(start, end + 1));
+        return Array.isArray(sliced) ? sliced : [];
+      } catch {
+        return [];
+      }
+    }
+    return [];
+  }
 }
 
 async function startServer() {
@@ -585,6 +630,9 @@ async function startServer() {
         .filter(Boolean)
         .join('\n');
 
+      req.setTimeout(60_000);
+      res.setTimeout(60_000);
+
       const ai = createGeminiClient();
       const response = await generateWithRetry(() =>
         ai.models.generateContent({
@@ -597,91 +645,51 @@ async function startServer() {
               "Tu es la mémoire et l'assistant dédié d'un carnet personnel dans Carnetier.",
               'Tu disposes aussi de Google Search pour compléter avec des informations fiables si la demande de l’utilisateur porte sur des connaissances externes, recettes ou références web.',
               'Réponds uniquement en français clair, chaleureux et concret.',
-              'Analyse toutes les pages fournies puis retourne STRICTEMENT un objet JSON avec :',
-              '- memorySummary : résumé synthétique de ce que contient le carnet (2 à 4 phrases).',
-              "- moodOrTone : indicateur synthétique adapté au rôle (ex: humeur détectée pour un journal, état d'avancement pour un projet, style pour un roman, équilibre culinaire pour cuisine).",
-              `- detectedThemes : entre 1 et 5 grands thèmes ou sections détectés dans le carnet, chacun avec un label court (2 à 4 mots) et colorHex choisi EXCLUSIVEMENT parmi : ${ALLOWED_THEME_COLORS.join(', ')}.`,
-              "- contextualActions : entre 2 et 4 actions concrètes directement applicables au carnet. Chaque action a id, kind ('checklist' | 'new_page' | 'note_block'), title, description (1 phrase), items (tableau non vide si kind='checklist'), et content (texte complet prêt à insérer si kind='new_page' ou 'note_block').",
+              'IMPORTANT : Utilise STRICTEMENT ces balises exactes (sans bloc Markdown autour) pour structurer ta réponse :',
+              '[RESUME]',
+              'Résumé synthétique de ce que contient le carnet (2 à 4 phrases, intégrant la réponse web si une question externe était posée).',
+              '[/RESUME]',
+              '[HUMEUR]',
+              "Indicateur synthétique court adapté au rôle (ex: humeur détectée, état d'avancement, style ou équilibre culinaire).",
+              '[/HUMEUR]',
+              '[THEMES]',
+              'Thème 1 | Thème 2 | Thème 3 (entre 1 et 5 thèmes courts de 2 à 4 mots séparés par " | ")',
+              '[/THEMES]',
+              '[ACTIONS]',
+              'Tableau JSON valide entre 2 et 4 actions concrètes pour ce carnet : [{"id":"a1","kind":"checklist"|"new_page"|"note_block","title":"Titre court","description":"1 phrase","items":["..."],"content":"Texte complet sans HTML"}]',
+              '[/ACTIONS]',
             ].join('\n'),
-            responseMimeType: 'application/json',
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                memorySummary: { type: Type.STRING },
-                moodOrTone: { type: Type.STRING },
-                detectedThemes: {
-                  type: Type.ARRAY,
-                  items: {
-                    type: Type.OBJECT,
-                    properties: {
-                      label: { type: Type.STRING },
-                      colorHex: { type: Type.STRING },
-                    },
-                    required: ['label', 'colorHex'],
-                  },
-                },
-                contextualActions: {
-                  type: Type.ARRAY,
-                  items: {
-                    type: Type.OBJECT,
-                    properties: {
-                      id: { type: Type.STRING },
-                      kind: { type: Type.STRING },
-                      title: { type: Type.STRING },
-                      description: { type: Type.STRING },
-                      items: {
-                        type: Type.ARRAY,
-                        items: { type: Type.STRING },
-                      },
-                      content: { type: Type.STRING },
-                    },
-                    required: ['id', 'kind', 'title', 'description', 'items', 'content'],
-                  },
-                },
-              },
-              required: [
-                'memorySummary',
-                'moodOrTone',
-                'detectedThemes',
-                'contextualActions',
-              ],
-            },
           },
         })
       );
 
       const sources = extractGroundingSources(response);
-      const parsed = parseSafeJsonObject(response.text);
+      const rawText = (response.text ?? '').trim();
+
+      const extractedResume = extractTagBlock(rawText, 'RESUME');
       const memorySummary =
-        typeof parsed.memorySummary === 'string' && parsed.memorySummary.trim()
-          ? parsed.memorySummary.trim()
-          : `Carnet « ${nbTitle} » analysé (${pageCount} pages).`;
-      const moodOrTone =
-        typeof parsed.moodOrTone === 'string' ? parsed.moodOrTone.trim() : '';
+        extractedResume ||
+        (!rawText.includes('[ACTIONS]') && rawText
+          ? rawText.slice(0, 600)
+          : `Carnet « ${nbTitle} » analysé (${pageCount} pages).`);
 
-      const rawThemes = Array.isArray(parsed.detectedThemes)
-        ? parsed.detectedThemes
-        : [];
-      const detectedThemes = rawThemes
-        .slice(0, 5)
-        .map((t, idx) => {
-          if (!t || typeof t !== 'object') return null;
-          const tObj = t as Record<string, unknown>;
-          const label =
-            typeof tObj.label === 'string' ? tObj.label.trim().slice(0, 48) : '';
-          const rawColor =
-            typeof tObj.colorHex === 'string' ? tObj.colorHex.trim() : '';
-          const colorHex = ALLOWED_THEME_COLORS.includes(rawColor)
-            ? rawColor
-            : ALLOWED_THEME_COLORS[idx % ALLOWED_THEME_COLORS.length];
-          if (!label) return null;
-          return { label, colorHex };
-        })
-        .filter((x): x is { label: string; colorHex: string } => x !== null);
+      const moodOrTone = extractTagBlock(rawText, 'HUMEUR').slice(0, 240);
 
-      const rawActions = Array.isArray(parsed.contextualActions)
-        ? parsed.contextualActions
+      const rawThemesStr = extractTagBlock(rawText, 'THEMES');
+      const themeNames = rawThemesStr
+        ? rawThemesStr
+            .split(/[|\n,;]+/)
+            .map((t) => t.replace(/^[-•*\d.)\s]+/, '').trim())
+            .filter(Boolean)
+            .slice(0, 5)
         : [];
+      const detectedThemes = themeNames.map((label, idx) => ({
+        label: label.slice(0, 48),
+        colorHex: ALLOWED_THEME_COLORS[idx % ALLOWED_THEME_COLORS.length],
+      }));
+
+      const rawActionsBlock = extractTagBlock(rawText, 'ACTIONS');
+      const rawActions = parseSafeJsonArray(rawActionsBlock);
       const contextualActions = rawActions
         .slice(0, 4)
         .map((a, idx) => {
@@ -815,6 +823,9 @@ async function startServer() {
       ]
         .filter(Boolean)
         .join('\n');
+
+      req.setTimeout(60_000);
+      res.setTimeout(60_000);
 
       const ai = createGeminiClient();
       const response = await generateWithRetry(() =>
@@ -1395,6 +1406,9 @@ async function startServer() {
         .filter(Boolean)
         .join('\n');
 
+      req.setTimeout(60_000);
+      res.setTimeout(60_000);
+
       const ai = createGeminiClient();
       const response = await generateWithRetry(() =>
         ai.models.generateContent({
@@ -1407,36 +1421,35 @@ async function startServer() {
               'Tu es un co-auteur vocal bienveillant dans Carnetier (mode Rédaction vocale conversationnelle mains libres).',
               "L'utilisateur te parle à voix haute pour dicter des idées en vrac, poser une question, ou demander de modifier, corriger, compléter ou réorganiser la note ou le courrier en cours.",
               'IMPORTANT : Tu as désormais accès à Google Search en direct. Si l’utilisateur demande une recette, une définition, une information pratique, des idées ou des faits vérifiés sur internet, utilise Google Search puis rédige-les proprement directement dans la note.',
-              'Retourne STRICTEMENT un objet JSON en français avec exactement deux champs :',
-              '1. "texte_mis_a_jour" : le texte COMPLET mis au propre et mis à jour de la page selon ce que vient de dire l’utilisateur (y compris les informations recherchées sur le web le cas échéant). Conserve les éléments existants pertinents sauf si l’utilisateur demande de modifier, supprimer ou réécrire. Écris en texte propre bien structuré (paragraphes aérés, puces simples "-" si utile), sans balises HTML ni dièses/astérisques Markdown.',
-              '2. "reponse_vocale" : une réponse orale très courte, chaleureuse et naturelle (1 à 2 phrases maximum, sans aucun symbole Markdown), destinée à être lue à voix haute pour confirmer la modification effectuée et proposer une suite fluide.',
+              'Réponds STRICTEMENT en français avec ces deux balises exactes (sans JSON et sans balises HTML) :',
+              '[TEXTE_MIS_A_JOUR]',
+              'Le texte COMPLET mis au propre et mis à jour de la page selon ce que vient de dire l’utilisateur (y compris les informations recherchées sur le web le cas échéant). Conserve les éléments existants pertinents sauf si l’utilisateur demande de modifier, supprimer ou réécrire. Écris en texte propre bien structuré (paragraphes aérés, puces simples "-" si utile), sans dièses/astérisques Markdown.',
+              '[/TEXTE_MIS_A_JOUR]',
+              '[REPONSE_VOCALE]',
+              'Une réponse orale très courte, chaleureuse et naturelle (1 à 2 phrases maximum, sans aucun symbole Markdown), destinée à être lue à voix haute pour confirmer la modification effectuée et proposer une suite fluide.',
+              '[/REPONSE_VOCALE]',
             ].join('\n'),
-            responseMimeType: 'application/json',
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                texte_mis_a_jour: { type: Type.STRING },
-                reponse_vocale: { type: Type.STRING },
-              },
-              required: ['texte_mis_a_jour', 'reponse_vocale'],
-            },
           },
         })
       );
 
       const sources = extractGroundingSources(response);
-      const parsed = parseSafeJsonObject(response.text);
+      const rawText = (response.text ?? '').trim();
+      const extractedText = extractTagBlock(rawText, 'TEXTE_MIS_A_JOUR');
+      const extractedVoice = extractTagBlock(rawText, 'REPONSE_VOCALE');
+
       const updatedText =
-        typeof parsed.texte_mis_a_jour === 'string' &&
-        parsed.texte_mis_a_jour.trim()
-          ? parsed.texte_mis_a_jour.trim()
+        extractedText ||
+        (!extractedVoice && rawText
+          ? rawText
           : currentText.trim()
             ? `${currentText.trim()}\n\n${transcript}`
-            : transcript;
-      const voiceReply =
-        typeof parsed.reponse_vocale === 'string' && parsed.reponse_vocale.trim()
-          ? parsed.reponse_vocale.trim().slice(0, 320)
-          : "C'est noté et mis au propre. Souhaitez-vous ajouter autre chose ?";
+            : transcript);
+
+      const voiceReply = (
+        extractedVoice ||
+        "C'est noté et mis au propre. Souhaitez-vous ajouter autre chose ?"
+      ).slice(0, 320);
 
       res.json({
         texte_mis_a_jour: updatedText,
@@ -1539,6 +1552,9 @@ async function startServer() {
         transcript,
       ].join('\n');
 
+      req.setTimeout(60_000);
+      res.setTimeout(60_000);
+
       const ai = createGeminiClient();
       const response = await generateWithRetry(() =>
         ai.models.generateContent({
@@ -1551,78 +1567,61 @@ async function startServer() {
               "Tu es l'assistant vocal mains libres de Carnetier sur l'écran principal des étagères.",
               "L'utilisateur peut : (1) dicter une note rapide ou démarrer un texte à ranger dans un carnet ou sur un Post-it, (2) demander de chercher des idées, recettes, définitions ou informations en direct sur internet puis les noter proprement dans un carnet ou un Post-it, OU (3) poser une question sur ses carnets ou sur l'actualité/le web.",
               'IMPORTANT : Tu as désormais accès à Google Search en direct. Utilise Google Search dès que la demande nécessite une recherche sur Internet (ex : trouver une recette, une définition, des horaires, des idées, des faits), puis rédige le résultat proprement dans le carnet ou le Post-it demandé.',
-              'Retourne STRICTEMENT un objet JSON en français avec exactement ces 4 champs :',
-              '- "action" : "ajouter_note" si l’utilisateur dicte une note, une idée, une recette, une tâche, un mémo ou demande de chercher et noter/écrire quelque chose dans un carnet ou Post-it ; "repondre_question" si l’utilisateur pose simplement une question sur ses carnets ou sur le web sans demander de l’enregistrer.',
-              '- "carnet_id" : pour "ajouter_note", l’ID exact du carnet le plus pertinent parmi la liste fournie, OU null (ou chaîne vide "") s’il n’y a aucun carnet pertinent ou s’il vaut mieux créer un Post-it en vrac sur l’espace de travail. Pour "repondre_question", mets l’ID du carnet principal concerné si applicable, sinon "".',
-              '- "contenu_note" : pour "ajouter_note", le texte complet, propre, structuré et directement utilisable (sans balises HTML ni Markdown complexe) prêt à être ajouté dans le carnet ou sur le Post-it. Pour "repondre_question", mets "".',
-              '- "reponse_vocale" : une réponse orale courte, chaleureuse et naturelle (1 à 2 phrases maximum, sans symboles Markdown), lue à voix haute pour confirmer dans quel carnet (ou Post-it) la note a été ajoutée, ou pour répondre directement à la question, en proposant de continuer.',
+              'Réponds STRICTEMENT en français avec ces quatre balises exactes (sans JSON et sans balises HTML) :',
+              '[ACTION]ajouter_note ou repondre_question[/ACTION]',
+              '[CARNET_ID]ID exact du carnet le plus pertinent parmi la liste fournie, ou null s’il vaut mieux créer un Post-it en vrac[/CARNET_ID]',
+              '[CONTENU_NOTE]',
+              'Texte complet, propre et structuré (sans HTML ni Markdown complexe) à enregistrer dans le carnet ou le Post-it si ACTION = ajouter_note. Laisser vide si ACTION = repondre_question.',
+              '[/CONTENU_NOTE]',
+              '[REPONSE_VOCALE]',
+              'Réponse orale courte, chaleureuse et naturelle (1 à 2 phrases maximum, sans symboles Markdown), lue à voix haute pour confirmer l’ajout ou répondre à la question, en proposant de continuer.',
+              '[/REPONSE_VOCALE]',
             ].join('\n'),
-            responseMimeType: 'application/json',
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                action: {
-                  type: Type.STRING,
-                  enum: ['ajouter_note', 'repondre_question'],
-                },
-                carnet_id: {
-                  type: Type.STRING,
-                },
-                contenu_note: {
-                  type: Type.STRING,
-                },
-                reponse_vocale: {
-                  type: Type.STRING,
-                },
-              },
-              required: [
-                'action',
-                'carnet_id',
-                'contenu_note',
-                'reponse_vocale',
-              ],
-            },
           },
         })
       );
 
       const sources = extractGroundingSources(response);
-      const parsed = parseSafeJsonObject(response.text);
+      const rawText = (response.text ?? '').trim();
+
+      const rawActionTag = extractTagBlock(rawText, 'ACTION').toLowerCase();
+      const rawCarnetTag = extractTagBlock(rawText, 'CARNET_ID').trim();
+      const rawContentTag = extractTagBlock(rawText, 'CONTENU_NOTE').trim();
+      const rawVoiceTag = extractTagBlock(rawText, 'REPONSE_VOCALE').trim();
 
       const action: 'ajouter_note' | 'repondre_question' =
-        parsed.action === 'repondre_question'
+        rawActionTag.includes('repondre_question') ||
+        (!rawActionTag && !rawContentTag && rawVoiceTag)
           ? 'repondre_question'
           : 'ajouter_note';
 
-      const rawCarnetId =
-        typeof parsed.carnet_id === 'string' ? parsed.carnet_id.trim() : '';
+      const cleanedCarnetCandidate = rawCarnetTag
+        .replace(/^["'`]|["'`]$/g, '')
+        .trim();
       const resolvedCarnetId =
-        rawCarnetId &&
-        rawCarnetId.toLowerCase() !== 'null' &&
-        validNotebookIds.has(rawCarnetId)
-          ? rawCarnetId
+        cleanedCarnetCandidate &&
+        cleanedCarnetCandidate.toLowerCase() !== 'null' &&
+        cleanedCarnetCandidate.toLowerCase() !== 'aucun' &&
+        validNotebookIds.has(cleanedCarnetCandidate)
+          ? cleanedCarnetCandidate
           : null;
 
       const noteContent =
         action === 'ajouter_note'
-          ? typeof parsed.contenu_note === 'string' &&
-            parsed.contenu_note.trim()
-            ? parsed.contenu_note.trim()
-            : transcript
+          ? rawContentTag ||
+            (!rawVoiceTag && rawText ? rawText : transcript)
           : '';
 
       const fallbackReply =
         action === 'repondre_question'
-          ? "Voici ce que j'ai trouvé. Souhaitez-vous autre chose ?"
+          ? rawText && !rawVoiceTag
+            ? rawText.slice(0, 320)
+            : "Voici ce que j'ai trouvé. Souhaitez-vous autre chose ?"
           : resolvedCarnetId
             ? `C'est noté dans votre carnet. Souhaitez-vous ajouter autre chose ?`
             : `J'ai créé un Post-it sur votre espace de travail. Souhaitez-vous ajouter autre chose ?`;
 
-      const voiceReply =
-        typeof parsed.reponse_vocale === 'string' &&
-        parsed.reponse_vocale.trim()
-          ? parsed.reponse_vocale.trim().slice(0, 360)
-          : fallbackReply;
+      const voiceReply = (rawVoiceTag || fallbackReply).slice(0, 360);
 
       res.json({
         action,
@@ -1683,9 +1682,11 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  const httpServer = app.listen(PORT, '0.0.0.0', () => {
     console.log(`Carnetier server listening on http://0.0.0.0:${PORT}`);
   });
+  httpServer.requestTimeout = 60_000;
+  httpServer.headersTimeout = 65_000;
 }
 
 startServer().catch((err) => {
