@@ -15,6 +15,7 @@ import {
   loadCarnetierState,
   saveCarnetierState,
 } from './utils/storage';
+import { SortedStickyAppendEntry } from './utils/stickySort';
 import { BookshelfView } from './components/BookshelfView';
 import { NewNotebookModal } from './components/NewNotebookModal';
 import { NoteEditorView } from './components/NoteEditorView';
@@ -26,6 +27,17 @@ type ActiveScreen = 'shelf' | 'editor' | 'document';
 
 function modeToScreen(mode: NotebookMode): ActiveScreen {
   return mode === 'document' ? 'document' : 'editor';
+}
+
+function textToBodyHtml(text: string): string {
+  const escaped = text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+  return escaped
+    .split(/\n{2,}/)
+    .map((para) => `<p>${para.replace(/\n/g, '<br>')}</p>`)
+    .join('');
 }
 
 export default function App() {
@@ -470,6 +482,75 @@ export default function App() {
     });
   };
 
+  const handleAppendSortedStickies = (
+    entries: SortedStickyAppendEntry[]
+  ): Notebook[] => {
+    const snapshot = state.notebooks;
+    const byNotebook = new Map<string, SortedStickyAppendEntry[]>();
+    for (const entry of entries) {
+      const list = byNotebook.get(entry.targetNotebookId) || [];
+      list.push(entry);
+      byNotebook.set(entry.targetNotebookId, list);
+    }
+
+    const nowStamp = Date.now();
+    const dateLabel = formatCurrentDateLabel();
+
+    updateStateWithNotebooks((notebooks) =>
+      notebooks.map((nb) => {
+        const additions = byNotebook.get(nb.id);
+        if (!additions || additions.length === 0) return nb;
+        const maxPageNum = nb.pages.reduce(
+          (max, p) => Math.max(max, p.pageNumber),
+          0
+        );
+        const newPages: NotePage[] = additions.map((item, idx) => {
+          const bodyText =
+            item.cleanedText.trim() ||
+            item.sticky.body.trim() ||
+            item.suggestedTitle.trim() ||
+            'Note';
+          const hasStrokes = item.sticky.strokes.length > 0;
+          return {
+            id: `${nb.id}-tri-${nowStamp}-${idx}`,
+            pageNumber: maxPageNum + idx + 1,
+            title: item.suggestedTitle.trim() || 'Note classée',
+            body: bodyText,
+            bodyHtml: textToBodyHtml(bodyText),
+            updatedAtLabel: "Classé à l'instant",
+            timestampLabel: dateLabel,
+            tags: ['tri-ia'],
+            showChecklist: false,
+            checklistTitle: 'À noter',
+            checklist: [],
+            showSketchBlock: hasStrokes,
+            sketchCaption: hasStrokes ? item.suggestedTitle.trim() : '',
+            sketchStrokes: hasStrokes ? [...item.sticky.strokes] : [],
+            stickies: [],
+            pageStrokes: [],
+            paperType: nb.defaultPaper,
+          };
+        });
+        return {
+          ...nb,
+          updatedAtLabel: "Modifié aujourd'hui",
+          activePageId: newPages[newPages.length - 1]?.id || nb.activePageId,
+          pages: [...nb.pages, ...newPages],
+        };
+      })
+    );
+
+    return snapshot;
+  };
+
+  const handleRestoreNotebooksSnapshot = (snapshot: Notebook[]) => {
+    setState((prev) => ({
+      ...prev,
+      notebooks: snapshot,
+      lastBackupTime: prev.autoBackup ? formatCurrentTime() : prev.lastBackupTime,
+    }));
+  };
+
   return (
     <div ref={appContainerRef}>
       {screen === 'shelf' && (
@@ -497,6 +578,8 @@ export default function App() {
           onReorderNotebooks={handleReorderNotebooks}
           onDeleteNotebook={handleDeleteNotebook}
           onDeletePage={handleDeletePage}
+          onAppendSortedStickies={handleAppendSortedStickies}
+          onRestoreNotebooksSnapshot={handleRestoreNotebooksSnapshot}
         />
       )}
 

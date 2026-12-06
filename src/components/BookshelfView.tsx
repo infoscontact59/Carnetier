@@ -1,16 +1,27 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   BINDING_COLOR_STYLES,
   BINDING_MATERIAL_OPTIONS,
   BindingColor,
   BindingMaterial,
+  LooseStickyNote,
   Notebook,
   NotebookMode,
   ShelfCategory,
+  StickyColor,
 } from '../types';
 import { PWAInstallButton } from './PWAInstallButton';
+import { LooseStickiesWorkspace } from './LooseStickiesWorkspace';
 import { useMovablePanel } from '../hooks/useMovablePanel';
 import { compressImageFileToDataUrl } from '../utils/storage';
+import {
+  SortedStickyAppendEntry,
+  hasStickyContent,
+  loadLooseStickies,
+  requestStickyAutoSort,
+  saveLooseStickies,
+} from '../utils/stickySort';
 import {
   getEffectiveBindingMaterial,
   getOakPlankEdgeStyle,
@@ -33,6 +44,37 @@ import {
 
 const SHELF_WIDTH_STORAGE_KEY = 'carnetier_shelf_width_v1';
 const COMMANDS_COLLAPSED_STORAGE_KEY = 'carnetier_commands_collapsed_v1';
+
+interface FlyingStickyParticle {
+  id: string;
+  color: StickyColor;
+  title: string;
+  body: string;
+  hasStrokes: boolean;
+  targetNotebookId: string;
+  startX: number;
+  startY: number;
+  width: number;
+  height: number;
+  deltaX: number;
+  deltaY: number;
+  rotateDeg: number;
+  delaySec: number;
+}
+
+interface UndoSortState {
+  previousNotebooks: Notebook[];
+  previousStickies: LooseStickyNote[];
+  sortedCount: number;
+  targetSummary: string;
+  secondsLeft: number;
+}
+
+const FLYING_STICKY_BG_CLASS: Record<StickyColor, string> = {
+  butter: 'bg-sticky-butter border-shelf-oak-edge/60',
+  mint: 'bg-sticky-mint border-notebook-sage/40',
+  blush: 'bg-sticky-blush border-light-outline-variant',
+};
 
 interface BookshelfViewProps {
   notebooks: Notebook[];
@@ -67,6 +109,8 @@ interface BookshelfViewProps {
   onReorderNotebooks: (sourceId: string, targetId: string) => void;
   onDeleteNotebook: (notebookId: string) => void;
   onDeletePage: (notebookId: string, pageId: string) => void;
+  onAppendSortedStickies: (entries: SortedStickyAppendEntry[]) => Notebook[];
+  onRestoreNotebooksSnapshot: (snapshot: Notebook[]) => void;
 }
 
 export const BookshelfView: React.FC<BookshelfViewProps> = ({
@@ -90,6 +134,8 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
   onReorderNotebooks,
   onDeleteNotebook,
   onDeletePage,
+  onAppendSortedStickies,
+  onRestoreNotebooksSnapshot,
 }) => {
   const [confirmDeleteNotebookId, setConfirmDeleteNotebookId] = useState<string | null>(null);
   const [confirmDeleteShelfName, setConfirmDeleteShelfName] = useState<string | null>(null);
@@ -162,9 +208,231 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
   const [draggingPoolIds, setDraggingPoolIds] = useState<string[]>([]);
 
   const spineRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const stickyCardRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const sortTimersRef = useRef<number[]>([]);
   const suppressNextClickRef = useRef(false);
   const onReorderRef = useRef(onReorderNotebooks);
   onReorderRef.current = onReorderNotebooks;
+
+  const [looseStickies, setLooseStickies] = useState<LooseStickyNote[]>(() =>
+    loadLooseStickies()
+  );
+  const [isSortingStickies, setIsSortingStickies] = useState(false);
+  const [stickySortError, setStickySortError] = useState<string | null>(null);
+  const [flyingStickies, setFlyingStickies] = useState<FlyingStickyParticle[]>([]);
+  const [arrivedNotebookIds, setArrivedNotebookIds] = useState<string[]>([]);
+  const [undoSortState, setUndoSortState] = useState<UndoSortState | null>(null);
+
+  const clearSortTimers = () => {
+    for (const id of sortTimersRef.current) {
+      window.clearTimeout(id);
+    }
+    sortTimersRef.current = [];
+  };
+
+  useEffect(() => {
+    saveLooseStickies(looseStickies);
+  }, [looseStickies]);
+
+  useEffect(() => {
+    return () => {
+      clearSortTimers();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!undoSortState) return;
+    const intervalId = window.setInterval(() => {
+      setUndoSortState((prev) => {
+        if (!prev) return null;
+        if (prev.secondsLeft <= 1) return null;
+        return { ...prev, secondsLeft: prev.secondsLeft - 1 };
+      });
+    }, 1000);
+    return () => window.clearInterval(intervalId);
+  }, [Boolean(undoSortState)]);
+
+  const handleAddLooseSticky = () => {
+    setStickySortError(null);
+    const colors: StickyColor[] = ['butter', 'mint', 'blush'];
+    const nextColor = colors[looseStickies.length % colors.length];
+    const newSticky: LooseStickyNote = {
+      id: `st-bulk-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      color: nextColor,
+      inputMode: 'text',
+      title: '',
+      body: '',
+      strokes: [],
+    };
+    setLooseStickies((prev) => [...prev, newSticky]);
+  };
+
+  const handleUpdateLooseSticky = (
+    id: string,
+    updates: Partial<LooseStickyNote>
+  ) => {
+    setStickySortError(null);
+    setLooseStickies((prev) =>
+      prev.map((st) => (st.id === id ? { ...st, ...updates } : st))
+    );
+  };
+
+  const handleDeleteLooseSticky = (id: string) => {
+    setStickySortError(null);
+    setLooseStickies((prev) => prev.filter((st) => st.id !== id));
+  };
+
+  const handleUndoAutoSort = () => {
+    if (!undoSortState) return;
+    clearSortTimers();
+    onRestoreNotebooksSnapshot(undoSortState.previousNotebooks);
+    setLooseStickies(undoSortState.previousStickies);
+    setFlyingStickies([]);
+    setArrivedNotebookIds([]);
+    setUndoSortState(null);
+    setStickySortError(null);
+  };
+
+  const handleSortLooseStickies = async () => {
+    if (isSortingStickies) return;
+    setStickySortError(null);
+    setIsSortingStickies(true);
+
+    try {
+      const results = await requestStickyAutoSort(looseStickies, notebooks);
+      const stickyById = new Map(looseStickies.map((st) => [st.id, st]));
+      const notebookById = new Map(notebooks.map((nb) => [nb.id, nb]));
+
+      const appendEntries: SortedStickyAppendEntry[] = [];
+      for (const res of results) {
+        const sticky = stickyById.get(res.stickyId);
+        if (!sticky || !hasStickyContent(sticky)) continue;
+        const resolvedTargetId = notebookById.has(res.targetNotebookId)
+          ? res.targetNotebookId
+          : notebooks[0]?.id;
+        if (!resolvedTargetId) continue;
+        appendEntries.push({
+          sticky,
+          targetNotebookId: resolvedTargetId,
+          suggestedTitle: res.suggestedTitle,
+          cleanedText: res.cleanedText,
+        });
+      }
+
+      if (appendEntries.length === 0) {
+        throw new Error('Aucun Post-it prêt à être classé.');
+      }
+
+      clearSortTimers();
+
+      const fallbackOriginX =
+        typeof window !== 'undefined' ? window.innerWidth * 0.45 : 320;
+      const fallbackOriginY =
+        typeof window !== 'undefined' ? window.innerHeight * 0.65 : 420;
+      const fallbackDestX =
+        typeof window !== 'undefined' ? window.innerWidth * 0.5 : 400;
+      const fallbackDestY = 180;
+
+      const particles: FlyingStickyParticle[] = appendEntries.map((entry, idx) => {
+        const cardRect =
+          stickyCardRefs.current[entry.sticky.id]?.getBoundingClientRect();
+        const spineRect =
+          spineRefs.current[entry.targetNotebookId]?.getBoundingClientRect();
+
+        const width = cardRect ? cardRect.width : 240;
+        const height = cardRect ? cardRect.height : 140;
+        const startX = cardRect ? cardRect.left : fallbackOriginX - width / 2;
+        const startY = cardRect ? cardRect.top : fallbackOriginY - height / 2;
+
+        const destCenterX = spineRect
+          ? spineRect.left + spineRect.width / 2
+          : fallbackDestX;
+        const destCenterY = spineRect
+          ? spineRect.top + spineRect.height * 0.45
+          : fallbackDestY;
+
+        const deltaX = destCenterX - (startX + width / 2);
+        const deltaY = destCenterY - (startY + height / 2);
+        const rotateDeg = (idx % 2 === 0 ? -1 : 1) * (6 + (idx % 3) * 3);
+
+        return {
+          id: entry.sticky.id,
+          color: entry.sticky.color,
+          title: entry.suggestedTitle || entry.sticky.title,
+          body: entry.cleanedText || entry.sticky.body,
+          hasStrokes: entry.sticky.strokes.length > 0,
+          targetNotebookId: entry.targetNotebookId,
+          startX,
+          startY,
+          width,
+          height,
+          deltaX,
+          deltaY,
+          rotateDeg,
+          delaySec: idx * 0.09,
+        };
+      });
+
+      const previousStickies = [...looseStickies];
+      const sortedIds = new Set(appendEntries.map((e) => e.sticky.id));
+      const previousNotebooks = onAppendSortedStickies(appendEntries);
+
+      setLooseStickies((prev) => prev.filter((st) => !sortedIds.has(st.id)));
+      setFlyingStickies(particles);
+
+      particles.forEach((p) => {
+        const landMs = Math.round((0.58 + p.delaySec) * 1000);
+        const pulseTimer = window.setTimeout(() => {
+          setArrivedNotebookIds((prev) =>
+            prev.includes(p.targetNotebookId) ? prev : [...prev, p.targetNotebookId]
+          );
+          const clearPulseTimer = window.setTimeout(() => {
+            setArrivedNotebookIds((prev) =>
+              prev.filter((id) => id !== p.targetNotebookId)
+            );
+          }, 900);
+          sortTimersRef.current.push(clearPulseTimer);
+        }, landMs);
+        sortTimersRef.current.push(pulseTimer);
+      });
+
+      const lastParticleDoneMs = Math.round(
+        (0.75 + Math.max(0, particles.length - 1) * 0.09) * 1000
+      );
+      const clearFlyingTimer = window.setTimeout(() => {
+        setFlyingStickies([]);
+      }, lastParticleDoneMs);
+      sortTimersRef.current.push(clearFlyingTimer);
+
+      const targetTitles = Array.from(
+        new Set(
+          appendEntries
+            .map((e) => notebookById.get(e.targetNotebookId)?.title)
+            .filter((t): t is string => Boolean(t))
+        )
+      );
+      const targetSummary =
+        targetTitles.length === 1
+          ? `dans « ${targetTitles[0]} »`
+          : `dans ${targetTitles.length} carnets`;
+
+      setUndoSortState({
+        previousNotebooks,
+        previousStickies,
+        sortedCount: appendEntries.length,
+        targetSummary,
+        secondsLeft: 5,
+      });
+    } catch (err) {
+      setStickySortError(
+        err instanceof Error
+          ? err.message
+          : 'Impossible de classer les Post-its pour le moment.'
+      );
+    } finally {
+      setIsSortingStickies(false);
+    }
+  };
 
   const pointerDragRef = useRef<{
     nbId: string;
@@ -471,6 +739,12 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
             activeNotebook.title.toLowerCase().includes(normalizedQuery)
         )
       : activeNotebook.pages;
+    if (list.length <= 6) return list;
+    const activeIdx = list.findIndex((p) => p.id === activeNotebook.activePageId);
+    if (activeIdx >= 6) {
+      const start = Math.max(0, Math.min(activeIdx - 5, list.length - 6));
+      return list.slice(start, start + 6);
+    }
     return list.slice(0, 6);
   }, [activeNotebook, normalizedQuery]);
 
@@ -716,6 +990,8 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
           : {}),
     };
 
+    const isArrivedTarget = arrivedNotebookIds.includes(nb.id);
+
     return (
       <button
         key={nb.id}
@@ -750,13 +1026,15 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
         } book-shadow select-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-light-primary ${
           isDraggingThis
             ? 'cursor-grabbing shadow-2xl ring-2 ring-light-primary transition-none'
-            : 'cursor-grab transition-transform duration-150 ease-out'
+            : 'cursor-grab transition-all duration-300 ease-out'
         } ${
-          isSelected && !isDraggingThis
-            ? '-translate-y-2 sm:-translate-y-2.5 ring-2 ring-light-primary ring-offset-1 sm:ring-offset-2 ring-offset-light-surface-container-low'
-            : !isDraggingThis
-              ? 'hover:-translate-y-1.5'
-              : ''
+          isArrivedTarget && !isDraggingThis
+            ? '-translate-y-3 scale-[1.05] ring-2 ring-light-primary ring-offset-2 ring-offset-light-surface-container-low shadow-2xl'
+            : isSelected && !isDraggingThis
+              ? '-translate-y-2 sm:-translate-y-2.5 ring-2 ring-light-primary ring-offset-1 sm:ring-offset-2 ring-offset-light-surface-container-low'
+              : !isDraggingThis
+                ? 'hover:-translate-y-1.5'
+                : ''
         }`}
       >
         {/* Top paper edges block peeking above cover lip */}
@@ -1237,146 +1515,160 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
         <div className="max-w-6xl mx-auto flex flex-col gap-4">
           {!activeNotebook ? (
             /* =====================================================
-             * STATE B: MULTI-SHELF LIBRARY GRID (Image 2)
+             * STATE B: MULTI-SHELF LIBRARY GRID + LOOSE POST-ITS
              * ===================================================*/
-            shelfGroups.length === 0 ? (
-              <section className="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant p-8 flex flex-col items-center text-center gap-3">
-                <span className="material-symbols-outlined text-[34px] text-light-outline">
-                  menu_book
-                </span>
-                <div className="flex flex-col gap-1">
-                  <h2 className="font-headline text-title-lg text-light-on-surface">
-                    {searchQuery
-                      ? 'Aucun carnet trouvé pour cette recherche'
-                      : 'Votre bibliothèque est vide'}
-                  </h2>
-                  <p className="font-body text-body-md text-light-on-surface-variant">
-                    {searchQuery
-                      ? 'Essayez un autre mot-clé ou effacez la recherche.'
-                      : 'Créez une étagère ou posez votre premier carnet.'}
-                  </p>
-                </div>
-                <div className="flex items-center gap-2.5">
-                  {searchQuery && (
+            <>
+              {shelfGroups.length === 0 ? (
+                <section className="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant p-8 flex flex-col items-center text-center gap-3">
+                  <span className="material-symbols-outlined text-[34px] text-light-outline">
+                    menu_book
+                  </span>
+                  <div className="flex flex-col gap-1">
+                    <h2 className="font-headline text-title-lg text-light-on-surface">
+                      {searchQuery
+                        ? 'Aucun carnet trouvé pour cette recherche'
+                        : 'Votre bibliothèque est vide'}
+                    </h2>
+                    <p className="font-body text-body-md text-light-on-surface-variant">
+                      {searchQuery
+                        ? 'Essayez un autre mot-clé ou effacez la recherche.'
+                        : 'Créez une étagère ou posez votre premier carnet.'}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2.5">
+                    {searchQuery && (
+                      <button
+                        type="button"
+                        onClick={() => onSearchChange('')}
+                        className="min-h-[38px] px-4 py-1.5 rounded-full bg-light-surface-container-high text-light-on-surface border border-light-outline-variant hover:bg-light-surface-variant font-label text-label-sm"
+                      >
+                        Effacer la recherche
+                      </button>
+                    )}
                     <button
                       type="button"
-                      onClick={() => onSearchChange('')}
-                      className="min-h-[38px] px-4 py-1.5 rounded-full bg-light-surface-container-high text-light-on-surface border border-light-outline-variant hover:bg-light-surface-variant font-label text-label-sm"
+                      onClick={() => onOpenNewModal(categories[0])}
+                      className="min-h-[38px] px-4 py-1.5 rounded-full bg-light-primary text-light-on-primary hover:bg-light-primary-container font-label text-label-sm"
                     >
-                      Effacer la recherche
+                      Créer un carnet
                     </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => onOpenNewModal(categories[0])}
-                    className="min-h-[38px] px-4 py-1.5 rounded-full bg-light-primary text-light-on-primary hover:bg-light-primary-container font-label text-label-sm"
-                  >
-                    Créer un carnet
-                  </button>
-                </div>
-              </section>
-            ) : (
-              <section
-                aria-label="Toutes vos étagères de carnets"
-                className="grid grid-cols-1 lg:grid-cols-2 gap-5 sm:gap-6 items-start"
-              >
-                {shelfGroups.map(({ category, items }) => {
-                  const poolIds = items.map((n) => n.id);
-                  const canDeleteShelf = categories.includes(category);
-                  const shelfResolved = getResolvedWallForCategory(category);
-                  const hasCustomShelfWall = Boolean(shelfWallsByCategory[category]);
-                  return (
-                    <div
-                      key={category}
-                      className="flex flex-col min-w-0"
-                    >
+                  </div>
+                </section>
+              ) : (
+                <section
+                  aria-label="Toutes vos étagères de carnets"
+                  className="grid grid-cols-1 lg:grid-cols-2 gap-5 sm:gap-6 items-start"
+                >
+                  {shelfGroups.map(({ category, items }) => {
+                    const poolIds = items.map((n) => n.id);
+                    const canDeleteShelf = categories.includes(category);
+                    const shelfResolved = getResolvedWallForCategory(category);
+                    const hasCustomShelfWall = Boolean(shelfWallsByCategory[category]);
+                    return (
                       <div
-                        style={shelfResolved.css}
-                        className="relative pt-5 sm:pt-6 px-3 rounded-t-xl border-x border-t border-light-outline-variant overflow-x-auto"
+                        key={category}
+                        className="flex flex-col min-w-0"
                       >
-                        <div className="flex items-end justify-start gap-[3px] pb-0.5 min-w-max">
-                          {items.map((nb, idx) =>
-                            renderRealisticSpine(nb, idx, poolIds)
-                          )}
-
-                          {/* Ghost Spine Slot: Poser un carnet sur cette étagère */}
-                          <button
-                            type="button"
-                            onClick={() =>
-                              onOpenNewModal(
-                                canDeleteShelf ? category : undefined
-                              )
-                            }
-                            aria-label={`Poser un nouveau carnet sur ${category}`}
-                            title={`Poser un nouveau carnet sur « ${category} »`}
-                            className={`ml-1 flex flex-col items-center justify-center w-11 sm:w-14 h-44 sm:h-52 rounded-t-[6px] border-2 border-dashed transition-colors shrink-0 ${
-                              shelfResolved.isDark
-                                ? 'border-white/40 text-white/85 bg-black/10 hover:border-white hover:bg-black/20'
-                                : 'border-light-outline-variant text-light-on-surface-variant bg-white/25 hover:border-light-primary hover:text-light-primary hover:bg-light-surface-container-lowest'
-                            }`}
-                          >
-                            <span className="material-symbols-outlined text-[22px]">
-                              add
-                            </span>
-                          </button>
-                        </div>
-                      </div>
-
-                      {/* European Oak Shelf Plank + Centered Shelf Plaque */}
-                      <div className="relative -mt-1.5">
                         <div
-                          style={getOakPlankTopStyle()}
-                          className="h-3 sm:h-3.5 oak-plank-top rounded-t-sm border-t border-white/30"
-                        />
-                        <div
-                          style={getOakPlankEdgeStyle()}
-                          className="h-2.5 sm:h-3 oak-plank-edge rounded-b-md shelf-shadow"
-                        />
-                        {/* Centered Category Label Pill on Oak Plank */}
-                        <div className="relative -mt-4 flex justify-center pointer-events-none">
-                          <div className="group pointer-events-auto inline-flex items-center gap-1 px-3 py-0.5 rounded-full bg-light-surface-container-lowest/95 border border-light-outline-variant shadow-xs">
+                          style={shelfResolved.css}
+                          className="relative pt-5 sm:pt-6 px-3 rounded-t-xl border-x border-t border-light-outline-variant overflow-x-auto"
+                        >
+                          <div className="flex items-end justify-start gap-[3px] pb-0.5 min-w-max">
+                            {items.map((nb, idx) =>
+                              renderRealisticSpine(nb, idx, poolIds)
+                            )}
+
+                            {/* Ghost Spine Slot: Poser un carnet sur cette étagère */}
                             <button
                               type="button"
-                              onClick={() => {
-                                setWallError(null);
-                                setEditingShelfWallCategory(category);
-                              }}
-                              aria-label={`Personnaliser le fond de l'étagère ${category}`}
-                              title={`Fond de l'étagère « ${category} »`}
-                              className={`w-4 h-4 -ml-0.5 rounded-full inline-flex items-center justify-center transition-opacity ${
-                                hasCustomShelfWall
-                                  ? 'text-light-primary opacity-95'
-                                  : 'text-light-on-surface-variant opacity-55 group-hover:opacity-100 hover:text-light-primary'
+                              onClick={() =>
+                                onOpenNewModal(
+                                  canDeleteShelf ? category : undefined
+                                )
+                              }
+                              aria-label={`Poser un nouveau carnet sur ${category}`}
+                              title={`Poser un nouveau carnet sur « ${category} »`}
+                              className={`ml-1 flex flex-col items-center justify-center w-11 sm:w-14 h-44 sm:h-52 rounded-t-[6px] border-2 border-dashed transition-colors shrink-0 ${
+                                shelfResolved.isDark
+                                  ? 'border-white/40 text-white/85 bg-black/10 hover:border-white hover:bg-black/20'
+                                  : 'border-light-outline-variant text-light-on-surface-variant bg-white/25 hover:border-light-primary hover:text-light-primary hover:bg-light-surface-container-lowest'
                               }`}
                             >
-                              <span className="material-symbols-outlined text-[13px]">
-                                wallpaper
+                              <span className="material-symbols-outlined text-[22px]">
+                                add
                               </span>
                             </button>
-                            <span className="font-label text-label-sm text-light-on-surface whitespace-nowrap">
-                              {category}
-                            </span>
-                            {canDeleteShelf && (
+                          </div>
+                        </div>
+
+                        {/* European Oak Shelf Plank + Centered Shelf Plaque */}
+                        <div className="relative -mt-1.5">
+                          <div
+                            style={getOakPlankTopStyle()}
+                            className="h-3 sm:h-3.5 oak-plank-top rounded-t-sm border-t border-white/30"
+                          />
+                          <div
+                            style={getOakPlankEdgeStyle()}
+                            className="h-2.5 sm:h-3 oak-plank-edge rounded-b-md shelf-shadow"
+                          />
+                          {/* Centered Category Label Pill on Oak Plank */}
+                          <div className="relative -mt-4 flex justify-center pointer-events-none">
+                            <div className="group pointer-events-auto inline-flex items-center gap-1 px-3 py-0.5 rounded-full bg-light-surface-container-lowest/95 border border-light-outline-variant shadow-xs">
                               <button
                                 type="button"
-                                onClick={() => openDeleteShelfConfirm(category)}
-                                aria-label={`Supprimer l'étagère ${category}`}
-                                title={`Supprimer l'étagère ${category}`}
-                                className="w-4 h-4 -mr-1 rounded-full inline-flex items-center justify-center text-light-on-surface-variant opacity-55 group-hover:opacity-100 hover:bg-light-surface-container hover:text-light-error transition-opacity"
+                                onClick={() => {
+                                  setWallError(null);
+                                  setEditingShelfWallCategory(category);
+                                }}
+                                aria-label={`Personnaliser le fond de l'étagère ${category}`}
+                                title={`Fond de l'étagère « ${category} »`}
+                                className={`w-4 h-4 -ml-0.5 rounded-full inline-flex items-center justify-center transition-opacity ${
+                                  hasCustomShelfWall
+                                    ? 'text-light-primary opacity-95'
+                                    : 'text-light-on-surface-variant opacity-55 group-hover:opacity-100 hover:text-light-primary'
+                                }`}
                               >
-                                <span className="material-symbols-outlined text-[12px]">
-                                  close
+                                <span className="material-symbols-outlined text-[13px]">
+                                  wallpaper
                                 </span>
                               </button>
-                            )}
+                              <span className="font-label text-label-sm text-light-on-surface whitespace-nowrap">
+                                {category}
+                              </span>
+                              {canDeleteShelf && (
+                                <button
+                                  type="button"
+                                  onClick={() => openDeleteShelfConfirm(category)}
+                                  aria-label={`Supprimer l'étagère ${category}`}
+                                  title={`Supprimer l'étagère ${category}`}
+                                  className="w-4 h-4 -mr-1 rounded-full inline-flex items-center justify-center text-light-on-surface-variant opacity-55 group-hover:opacity-100 hover:bg-light-surface-container hover:text-light-error transition-opacity"
+                                >
+                                  <span className="material-symbols-outlined text-[12px]">
+                                    close
+                                  </span>
+                                </button>
+                              )}
+                            </div>
                           </div>
                         </div>
                       </div>
-                    </div>
-                  );
-                })}
-              </section>
-            )
+                    );
+                  })}
+                </section>
+              )}
+
+              <LooseStickiesWorkspace
+                stickies={looseStickies}
+                hasNotebooks={notebooks.length > 0}
+                isSorting={isSortingStickies}
+                errorMessage={stickySortError}
+                stickyCardRefs={stickyCardRefs}
+                onAddSticky={handleAddLooseSticky}
+                onUpdateSticky={handleUpdateLooseSticky}
+                onDeleteSticky={handleDeleteLooseSticky}
+                onSortStickies={handleSortLooseStickies}
+              />
+            </>
           ) : (
             /* =====================================================
              * STATE C: SELECTED / OPEN NOTEBOOK WORKSPACE (Image 3)
@@ -2482,6 +2774,102 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
           </div>
         );
       })()}
+
+      {/* Flying Post-it Animation Overlay */}
+      <div className="pointer-events-none fixed inset-0 z-50 overflow-hidden" aria-hidden="true">
+        <AnimatePresence>
+          {flyingStickies.map((particle) => (
+            <motion.div
+              key={particle.id}
+              initial={{
+                x: particle.startX,
+                y: particle.startY,
+                width: particle.width,
+                height: particle.height,
+                scale: 1,
+                rotate: 0,
+                opacity: 1,
+              }}
+              animate={{
+                x: particle.startX + particle.deltaX,
+                y: particle.startY + particle.deltaY,
+                scale: 0.16,
+                rotate: particle.rotateDeg,
+                opacity: [1, 1, 0.25, 0],
+              }}
+              exit={{ opacity: 0 }}
+              transition={{
+                duration: 0.62,
+                delay: particle.delaySec,
+                ease: [0.22, 1, 0.36, 1],
+              }}
+              style={{ position: 'fixed', top: 0, left: 0 }}
+              className={`rounded-lg border p-3 shadow-xl flex flex-col gap-1 overflow-hidden ${
+                FLYING_STICKY_BG_CLASS[particle.color]
+              }`}
+            >
+              <span className="font-title text-title-md text-light-on-surface truncate">
+                {particle.title || 'Post-it'}
+              </span>
+              {particle.hasStrokes ? (
+                <span className="inline-flex items-center gap-1 font-mono text-[11px] text-light-primary">
+                  <span className="material-symbols-outlined text-[14px]">draw</span>
+                  Note manuscrite
+                </span>
+              ) : (
+                <p className="font-body text-xs text-light-on-surface-variant line-clamp-3">
+                  {particle.body}
+                </p>
+              )}
+            </motion.div>
+          ))}
+        </AnimatePresence>
+      </div>
+
+      {/* 5-Second Undo Classification Banner */}
+      <AnimatePresence>
+        {undoSortState && (
+          <motion.div
+            initial={{ opacity: 0, y: 24 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 16 }}
+            transition={{ duration: 0.2 }}
+            role="status"
+            aria-live="polite"
+            className="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 w-[min(92vw,520px)] rounded-full bg-light-inverse-surface text-light-inverse-on-surface shadow-2xl border border-white/10 px-4 py-2.5 flex items-center justify-between gap-3"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="material-symbols-outlined text-[19px] text-light-inverse-primary shrink-0">
+                auto_awesome
+              </span>
+              <span className="font-body text-xs sm:text-sm truncate">
+                {undoSortState.sortedCount}{' '}
+                {undoSortState.sortedCount > 1 ? 'Post-its classés' : 'Post-it classé'}{' '}
+                {undoSortState.targetSummary}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={handleUndoAutoSort}
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-light-inverse-primary text-light-on-primary-container font-label text-xs hover:brightness-95 transition"
+              >
+                <span className="material-symbols-outlined text-[15px]">undo</span>
+                <span>Annuler le classement ({undoSortState.secondsLeft}s)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setUndoSortState(null)}
+                aria-label="Fermer la notification"
+                className="w-6 h-6 rounded-full inline-flex items-center justify-center text-white/70 hover:text-white"
+              >
+                <span className="material-symbols-outlined text-[16px]">close</span>
+              </button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 };

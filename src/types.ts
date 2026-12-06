@@ -77,6 +77,15 @@ export interface NoteStickyItem {
   y: number;
 }
 
+export interface LooseStickyNote {
+  id: string;
+  color: StickyColor;
+  inputMode: 'text' | 'stylus';
+  title: string;
+  body: string;
+  strokes: StrokePath[];
+}
+
 export interface NotePage {
   id: string;
   pageNumber: number;

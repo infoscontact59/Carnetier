@@ -55,6 +55,12 @@ const GUIDE_CHAPTERS: GuideChapter[] = [
         description:
           'L’icône palette dans Principales commandes personnalise la reliure d’un carnet (matière photo ou photo personnelle). Cliquez sur l’icône image sous chaque étagère pour lui donner son propre fond, et ouvrez Réglages en haut pour choisir le fond de l’application.',
       },
+      {
+        icon: 'auto_awesome',
+        title: 'Post-its en vrac et classement intelligent',
+        description:
+          'Sous vos étagères, créez plusieurs Post-its rapides au clavier ou au stylet puis cliquez sur « Classer dans mes carnets ». Chaque note s’envole automatiquement à la fin du carnet le plus pertinent, avec une option d’annulation pendant 5 secondes.',
+      },
     ],
   },
   {
