@@ -36,7 +36,7 @@ interface SpeechRecognitionInstanceLike extends EventTarget {
 
 type SpeechRecognitionCtor = new () => SpeechRecognitionInstanceLike;
 
-function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
+export function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
   if (typeof window === 'undefined') return null;
   const win = window as unknown as {
     SpeechRecognition?: SpeechRecognitionCtor;
@@ -55,9 +55,11 @@ export function isSpeechRecognitionSupported(): boolean {
 
 export function useVoiceReader() {
   const [isSpeaking, setIsSpeaking] = useState(false);
+  const cancelledRef = useRef(false);
   const supported = isSpeechSynthesisSupported();
 
   const stop = useCallback(() => {
+    cancelledRef.current = true;
     if (!supported) return;
     try {
       window.speechSynthesis.cancel();
@@ -68,12 +70,13 @@ export function useVoiceReader() {
   }, [supported]);
 
   const speak = useCallback(
-    (text: string): boolean => {
+    (text: string, onComplete?: () => void): boolean => {
       if (!supported) return false;
       const clean = text.replace(/\s+/g, ' ').trim();
       if (!clean) return false;
 
       try {
+        cancelledRef.current = false;
         window.speechSynthesis.cancel();
         const utterance = new SpeechSynthesisUtterance(clean);
         utterance.lang = 'fr-FR';
@@ -88,9 +91,19 @@ export function useVoiceReader() {
           utterance.voice = frVoice;
         }
 
+        let completed = false;
+        const finishOnce = () => {
+          if (completed) return;
+          completed = true;
+          setIsSpeaking(false);
+          if (!cancelledRef.current) {
+            onComplete?.();
+          }
+        };
+
         utterance.onstart = () => setIsSpeaking(true);
-        utterance.onend = () => setIsSpeaking(false);
-        utterance.onerror = () => setIsSpeaking(false);
+        utterance.onend = finishOnce;
+        utterance.onerror = finishOnce;
 
         setIsSpeaking(true);
         window.speechSynthesis.speak(utterance);
@@ -105,6 +118,7 @@ export function useVoiceReader() {
 
   useEffect(() => {
     return () => {
+      cancelledRef.current = true;
       if (supported) {
         try {
           window.speechSynthesis.cancel();

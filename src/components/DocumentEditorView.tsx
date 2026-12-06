@@ -30,6 +30,11 @@ import { DocumentImportModal } from './DocumentImportModal';
 import { useMovablePanel } from '../hooks/useMovablePanel';
 import { useVoiceDictation, useVoiceReader } from '../utils/speech';
 import {
+  plainTextToEditableHtml,
+  useConversationalVoiceWriter,
+} from '../utils/voiceConversation';
+import { ConversationalVoiceBanner } from './ConversationalVoiceBanner';
+import {
   APP_BG_PRESETS,
   loadAppBackground,
   resolveBackgroundStyle,
@@ -173,12 +178,46 @@ export const DocumentEditorView: React.FC<DocumentEditorViewProps> = ({
 
   const voiceDictation = useVoiceDictation(insertDictatedText, showToast);
 
+  const conversationalVoice = useConversationalVoiceWriter({
+    getContext: () => ({
+      currentText: htmlToPlainText(
+        editorRef.current?.innerHTML ||
+          pageRef.current.documentHtml ||
+          buildNoteExportHtml(pageRef.current)
+      ),
+      currentTitle: pageRef.current.title || '',
+      mode: 'document',
+      notebookTitle: notebook.title,
+      personalityId: notebook.personalityId,
+      customInstruction: notebook.customInstruction,
+    }),
+    onApplyUpdatedText: (updatedText) => {
+      const targetPage = pageRef.current;
+      const previousHtml =
+        targetPage.documentHtml ?? buildNoteExportHtml(targetPage);
+      const nextHtml = plainTextToEditableHtml(updatedText);
+      setUndoStack((prev) => [...prev.slice(-39), previousHtml]);
+      setRedoStack([]);
+      if (editorRef.current && editorRef.current.innerHTML !== nextHtml) {
+        editorRef.current.innerHTML = nextHtml;
+      }
+      onUpdatePage({ ...targetPage, documentHtml: nextHtml });
+    },
+    onBeforeStart: () => {
+      voiceReader.stop();
+      voiceDictation.stop();
+    },
+    onErrorNotice: showToast,
+  });
+
   useEffect(() => {
     voiceReader.stop();
     voiceDictation.stop();
+    conversationalVoice.stop();
   }, [page.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleToggleVoiceRead = () => {
+    conversationalVoice.stop();
     if (voiceReader.isSpeaking) {
       voiceReader.stop();
       return;
@@ -611,7 +650,10 @@ export const DocumentEditorView: React.FC<DocumentEditorViewProps> = ({
               {voiceDictation.supported && (
                 <button
                   type="button"
-                  onClick={voiceDictation.toggle}
+                  onClick={() => {
+                    conversationalVoice.stop();
+                    voiceDictation.toggle();
+                  }}
                   aria-pressed={voiceDictation.isListening}
                   aria-label={voiceDictation.isListening ? 'Arrêter la dictée' : 'Dicter au micro'}
                   title={
@@ -630,6 +672,34 @@ export const DocumentEditorView: React.FC<DocumentEditorViewProps> = ({
                   </span>
                 </button>
               )}
+
+              <button
+                type="button"
+                onClick={conversationalVoice.toggle}
+                aria-pressed={conversationalVoice.isActive}
+                aria-label={
+                  conversationalVoice.isActive
+                    ? 'Arrêter le mode conversationnel'
+                    : 'Mode Conversationnel mains libres'
+                }
+                title={
+                  conversationalVoice.isActive
+                    ? 'Arrêter la rédaction vocale conversationnelle'
+                    : 'Mode Conversationnel : dicter et laisser l’IA rédiger + répondre à voix haute'
+                }
+                className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-full border transition-colors shrink-0 ${
+                  conversationalVoice.isActive
+                    ? 'bg-[#2F5D50] text-white border-[#2F5D50] shadow-xs animate-pulse'
+                    : 'bg-light-surface-container-low text-light-on-surface border-light-outline-variant hover:border-light-primary hover:text-light-primary'
+                }`}
+              >
+                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                  {conversationalVoice.isActive ? 'stop_circle' : 'record_voice_over'}
+                </span>
+                <span className="hidden lg:inline font-label text-xs whitespace-nowrap">
+                  {conversationalVoice.isActive ? 'Stop vocal' : 'Mode Conversationnel'}
+                </span>
+              </button>
 
               <button
                 type="button"
@@ -1291,6 +1361,16 @@ export const DocumentEditorView: React.FC<DocumentEditorViewProps> = ({
           onOpenInWordProcessor(title, content);
           showToast(`Ouvert dans Courrier : ${title}`);
         }}
+      />
+
+      <ConversationalVoiceBanner
+        phase={conversationalVoice.phase}
+        interimText={conversationalVoice.interimText}
+        lastTranscript={conversationalVoice.lastTranscript}
+        lastAiReply={conversationalVoice.lastAiReply}
+        pauseReason={conversationalVoice.pauseReason}
+        onResume={conversationalVoice.resume}
+        onStop={conversationalVoice.stop}
       />
     </div>
   );

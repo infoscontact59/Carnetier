@@ -1268,6 +1268,147 @@ async function startServer() {
     }
   });
 
+  app.post('/api/voice-conversation', async (req, res) => {
+    try {
+      const apiKey = process.env.GEMINI_API_KEY?.trim();
+      if (!apiKey) {
+        res.status(503).json({
+          error:
+            "Clé API Gemini manquante dans les secrets du serveur (Settings > Secrets).",
+        });
+        return;
+      }
+
+      const transcript =
+        typeof req.body?.transcript === 'string'
+          ? req.body.transcript.trim().slice(0, 4000)
+          : '';
+      if (!transcript) {
+        res.status(400).json({ error: 'Aucune parole détectée à traiter.' });
+        return;
+      }
+
+      const currentText =
+        typeof req.body?.currentText === 'string'
+          ? req.body.currentText.slice(0, 30000)
+          : '';
+      const currentTitle =
+        typeof req.body?.currentTitle === 'string'
+          ? req.body.currentTitle.trim().slice(0, 160)
+          : '';
+      const mode = req.body?.mode === 'document' ? 'document' : 'page';
+      const notebookTitle =
+        typeof req.body?.notebookTitle === 'string'
+          ? req.body.notebookTitle.trim().slice(0, 160)
+          : 'Carnet';
+      const rawPersonality =
+        typeof req.body?.personalityId === 'string'
+          ? req.body.personalityId.trim()
+          : '';
+      const personalityId = ALLOWED_PERSONALITIES.has(rawPersonality)
+        ? rawPersonality
+        : 'classic';
+      const customInstruction =
+        typeof req.body?.customInstruction === 'string'
+          ? req.body.customInstruction.trim().slice(0, 800)
+          : '';
+
+      const promptText = [
+        `Carnet : "${notebookTitle}" | Mode : ${
+          mode === 'document'
+            ? 'Courrier / Traitement de texte A4'
+            : 'Fiche Carnet'
+        }`,
+        roleInstructionsMap[personalityId],
+        customInstruction
+          ? `Instruction personnalisée du carnet : "${customInstruction}"`
+          : '',
+        currentTitle ? `Titre actuel de la page : "${currentTitle}"` : '',
+        '',
+        'TEXTE ACTUEL DE LA PAGE :',
+        currentText.trim() || '(Page encore vierge)',
+        '',
+        'PAROLES / INSTRUCTIONS DICTÉES PAR L’UTILISATEUR :',
+        transcript,
+      ]
+        .filter(Boolean)
+        .join('\n');
+
+      const ai = createGeminiClient();
+      const response = await generateWithRetry(() =>
+        ai.models.generateContent({
+          model: 'gemini-4-hydrogen',
+          contents: promptText,
+          config: {
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+            systemInstruction: [
+              'Tu es un co-auteur vocal bienveillant dans Carnetier (mode Rédaction vocale conversationnelle mains libres).',
+              "L'utilisateur te parle à voix haute pour dicter des idées en vrac ou demander de modifier, corriger, compléter ou réorganiser la note ou le courrier en cours.",
+              'Retourne STRICTEMENT un objet JSON en français avec exactement deux champs :',
+              '1. "texte_mis_a_jour" : le texte COMPLET mis au propre et mis à jour de la page selon ce que vient de dire l’utilisateur. Conserve les éléments existants pertinents sauf si l’utilisateur demande de modifier, supprimer ou réécrire. Écris en texte propre bien structuré (paragraphes aérés, puces simples "-" si utile), sans balises HTML ni dièses/astérisques Markdown.',
+              '2. "reponse_vocale" : une réponse orale très courte, chaleureuse et naturelle (1 à 2 phrases maximum, sans aucun symbole Markdown), destinée à être lue à voix haute pour confirmer la modification effectuée et proposer une suite fluide.',
+            ].join('\n'),
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                texte_mis_a_jour: { type: Type.STRING },
+                reponse_vocale: { type: Type.STRING },
+              },
+              required: ['texte_mis_a_jour', 'reponse_vocale'],
+            },
+          },
+        })
+      );
+
+      const parsed = JSON.parse((response.text ?? '{}').trim()) as Record<
+        string,
+        unknown
+      >;
+      const updatedText =
+        typeof parsed.texte_mis_a_jour === 'string' &&
+        parsed.texte_mis_a_jour.trim()
+          ? parsed.texte_mis_a_jour.trim()
+          : currentText.trim()
+            ? `${currentText.trim()}\n\n${transcript}`
+            : transcript;
+      const voiceReply =
+        typeof parsed.reponse_vocale === 'string' && parsed.reponse_vocale.trim()
+          ? parsed.reponse_vocale.trim().slice(0, 320)
+          : "C'est noté et mis au propre. Souhaitez-vous ajouter autre chose ?";
+
+      res.json({
+        texte_mis_a_jour: updatedText,
+        reponse_vocale: voiceReply,
+      });
+    } catch (err: unknown) {
+      const status =
+        typeof err === 'object' && err !== null && 'status' in err
+          ? Number((err as { status?: number }).status)
+          : 500;
+      const message =
+        err instanceof Error ? err.message : 'Erreur serveur inattendue.';
+
+      if (status === 403 || status === 400 || message.includes('API_KEY_INVALID')) {
+        res.status(status).json({
+          error:
+            "Clé API Gemini invalide ou refusée. Vérifiez la clé dans Settings > Secrets.",
+        });
+        return;
+      }
+      if (status === 429) {
+        res.status(429).json({
+          error:
+            'Limite de requêtes Gemini atteinte. Réessayez dans quelques instants.',
+        });
+        return;
+      }
+      res.status(500).json({
+        error: `Impossible de traiter la rédaction vocale : ${message}`,
+      });
+    }
+  });
+
   if (!IS_PROD) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
