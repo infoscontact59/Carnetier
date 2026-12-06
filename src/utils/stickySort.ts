@@ -96,31 +96,31 @@ export function renderStickyStrokesToDataUrl(
 }
 
 export function buildNotebookCatalog(notebooks: Notebook[]) {
-  return notebooks.map((nb) => {
+  return notebooks.slice(0, 40).map((nb) => {
     const pageSnippets = nb.pages
-      .slice(0, 4)
+      .slice(-3)
       .map((p) => {
         const title = p.title?.trim();
-        const snippet = p.body?.trim().slice(0, 90);
+        const snippet = p.body?.trim().slice(0, 70);
         return title ? (snippet ? `${title} (${snippet})` : title) : snippet;
       })
       .filter(Boolean);
 
     const tags = Array.from(
       new Set(nb.pages.flatMap((p) => p.tags || []).filter(Boolean))
-    ).slice(0, 8);
+    ).slice(0, 6);
 
     const descriptionParts = [
       nb.boardTitle ? `Planche: ${nb.boardTitle}` : '',
       tags.length > 0 ? `Mots-clés: ${tags.join(', ')}` : '',
-      pageSnippets.length > 0 ? `Contenu: ${pageSnippets.join(' ; ')}` : '',
+      pageSnippets.length > 0 ? `Contenu récent: ${pageSnippets.join(' ; ')}` : '',
     ].filter(Boolean);
 
     return {
       id: nb.id,
       title: nb.title,
       category: nb.category || '',
-      description: descriptionParts.join(' · ').slice(0, 550),
+      description: descriptionParts.join(' · ').slice(0, 320),
     };
   });
 }

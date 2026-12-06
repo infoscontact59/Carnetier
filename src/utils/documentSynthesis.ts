@@ -122,13 +122,13 @@ export async function requestDocumentSynthesis(
         id: f.id,
         name: f.name,
         mimeType: f.mimeType,
-        text: f.plain.slice(0, 24000),
+        text: f.plain.slice(0, 14000),
         pdfBase64: f.isPdf ? f.pdfBase64 : undefined,
       })),
-      existingDocuments: existingDocs.map((d) => ({
+      existingDocuments: existingDocs.slice(-6).map((d) => ({
         id: d.id,
         name: d.name,
-        text: d.extractedText.slice(0, 12000),
+        text: d.extractedText.slice(0, 4500),
       })),
     }),
   });
@@ -166,13 +166,13 @@ export async function requestDocumentChatReply(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       notebookTitle,
-      documents: importedDocs.map((d) => ({
+      documents: importedDocs.slice(0, 8).map((d) => ({
         name: d.name,
-        text: d.extractedText,
+        text: d.extractedText.slice(0, 6000),
       })),
-      history: history.slice(-10).map((m) => ({
+      history: history.slice(-6).map((m) => ({
         role: m.role,
-        text: m.text,
+        text: m.text.slice(0, 600),
       })),
       question: question.trim(),
     }),

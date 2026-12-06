@@ -19,25 +19,28 @@ export interface ShelfVoiceAssistantResult {
 }
 
 function buildRichShelfCatalog(notebooks: Notebook[]) {
-  return notebooks.map((nb) => {
+  return notebooks.slice(0, 35).map((nb) => {
     const pageSummaries = nb.pages
-      .slice(0, 6)
+      .slice(-3)
       .map((p) => {
         const title = p.title?.trim();
-        const rawBody = p.body?.trim() || htmlToPlainText(p.bodyHtml || p.documentHtml || '');
-        const snippet = rawBody.replace(/\s+/g, ' ').slice(0, 140);
+        const rawBody =
+          p.body?.trim() || htmlToPlainText(p.bodyHtml || p.documentHtml || '');
+        const snippet = rawBody.replace(/\s+/g, ' ').slice(0, 80);
         return title ? (snippet ? `${title} (${snippet})` : title) : snippet;
       })
       .filter(Boolean);
 
     const tags = Array.from(
       new Set(nb.pages.flatMap((p) => p.tags || []).filter(Boolean))
-    ).slice(0, 8);
+    ).slice(0, 6);
 
     const parts = [
-      nb.assistantMemorySummary ? `Mémoire: ${nb.assistantMemorySummary.slice(0, 180)}` : '',
+      nb.assistantMemorySummary
+        ? `Mémoire: ${nb.assistantMemorySummary.slice(0, 140)}`
+        : '',
       tags.length > 0 ? `Mots-clés: ${tags.join(', ')}` : '',
-      pageSummaries.length > 0 ? `Pages: ${pageSummaries.join(' ; ')}` : '',
+      pageSummaries.length > 0 ? `Pages récentes: ${pageSummaries.join(' ; ')}` : '',
     ].filter(Boolean);
 
     return {
@@ -45,7 +48,7 @@ function buildRichShelfCatalog(notebooks: Notebook[]) {
       title: nb.title,
       category: nb.category || '',
       personalityId: nb.personalityId || 'classic',
-      description: parts.join(' · ').slice(0, 1100),
+      description: parts.join(' · ').slice(0, 360),
     };
   });
 }

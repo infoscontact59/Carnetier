@@ -395,32 +395,54 @@ export function inferDefaultPersonality(nb: {
 }
 
 export function serializeNotebookForAssistant(notebook: Notebook) {
+  const MAX_RECENT_PAGES = 12;
+  const totalPages = notebook.pages.length;
+  const splitIdx = Math.max(0, totalPages - MAX_RECENT_PAGES);
+
   return {
     id: notebook.id,
     title: notebook.title,
     category: notebook.category || '',
     personalityId: notebook.personalityId || 'classic',
-    customInstruction: notebook.customInstruction || '',
-    importedDocuments: (notebook.importedDocuments || []).slice(0, 10).map((d) => ({
-      name: d.name,
-      extractedText: d.extractedText.slice(0, 6000),
-    })),
-    pages: notebook.pages.slice(0, 40).map((page) => ({
-      pageNumber: page.pageNumber,
-      title: page.title || `Page ${page.pageNumber}`,
-      timestampLabel: page.timestampLabel || '',
-      tags: page.tags || [],
-      body: page.body || '',
-      checklistTitle: page.checklistTitle || '',
-      checklist: (page.checklist || []).map((c) => ({
-        text: c.text,
-        checked: c.checked,
+    customInstruction: (notebook.customInstruction || '').slice(0, 800),
+    memorySummary: (notebook.assistantMemorySummary || '').slice(0, 500),
+    importedDocuments: (notebook.importedDocuments || [])
+      .slice(-5)
+      .map((d) => ({
+        name: d.name,
+        extractedText: d.extractedText.slice(0, 1500),
       })),
-      stickies: (page.stickies || []).map((st) => ({
-        title: st.title,
-        body: st.body,
-      })),
-    })),
+    pages: notebook.pages.map((page, index) => {
+      const isRecent = index >= splitIdx;
+      if (!isRecent) {
+        return {
+          pageNumber: page.pageNumber,
+          title: (page.title || `Page ${page.pageNumber}`).slice(0, 100),
+          timestampLabel: '',
+          tags: [],
+          body: '',
+          checklistTitle: '',
+          checklist: [],
+          stickies: [],
+        };
+      }
+      return {
+        pageNumber: page.pageNumber,
+        title: (page.title || `Page ${page.pageNumber}`).slice(0, 120),
+        timestampLabel: (page.timestampLabel || '').slice(0, 60),
+        tags: (page.tags || []).slice(0, 6),
+        body: (page.body || '').trim().slice(0, 1200),
+        checklistTitle: (page.checklistTitle || '').slice(0, 80),
+        checklist: (page.checklist || []).slice(0, 15).map((c) => ({
+          text: c.text.slice(0, 140),
+          checked: c.checked,
+        })),
+        stickies: (page.stickies || []).slice(0, 8).map((st) => ({
+          title: st.title.slice(0, 80),
+          body: st.body.slice(0, 180),
+        })),
+      };
+    }),
   };
 }
 
