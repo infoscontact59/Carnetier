@@ -4,6 +4,8 @@ import {
   BindingMaterial,
   CarnetierState,
   ChecklistItem,
+  DocumentChatMessage,
+  ImportedDocumentRecord,
   Notebook,
   NotebookDetectedTheme,
   NotebookMode,
@@ -11,6 +13,7 @@ import {
   NotePage,
   PaperType,
   ShelfCategory,
+  SynthesisCoverData,
 } from './types';
 import {
   formatCurrentDateLabel,
@@ -20,6 +23,10 @@ import {
 } from './utils/storage';
 import { SortedStickyAppendEntry } from './utils/stickySort';
 import { NotebookAssistantAction } from './utils/notebookAssistant';
+import {
+  buildSynthesisPlainSummary,
+  PreparedImportFile,
+} from './utils/documentSynthesis';
 import { BookshelfView } from './components/BookshelfView';
 import { NewNotebookModal } from './components/NewNotebookModal';
 import { NoteEditorView } from './components/NoteEditorView';
@@ -668,6 +675,145 @@ export default function App() {
     }));
   };
 
+  const handleApplyDocumentSynthesis = (
+    notebookId: string,
+    payload: {
+      synthesis: SynthesisCoverData;
+      extractedDocs: ImportedDocumentRecord[];
+      files: PreparedImportFile[];
+      appendTextPages: boolean;
+      switchToPageView?: boolean;
+    }
+  ) => {
+    const nowStamp = Date.now();
+    const dateLabel = formatCurrentDateLabel();
+    const summaryText = buildSynthesisPlainSummary(payload.synthesis);
+    let coverIdForSelection = '';
+
+    updateStateWithNotebooks((notebooks) =>
+      notebooks.map((nb) => {
+        if (nb.id !== notebookId) return nb;
+
+        const existingCover = nb.pages.find((p) => p.isSynthesisCoverPage);
+        const coverId = existingCover?.id || `${nb.id}-synth-${nowStamp}`;
+        coverIdForSelection = coverId;
+
+        const coverPage: NotePage = {
+          id: coverId,
+          pageNumber: 1,
+          title: 'Page de garde de synthèse',
+          body: summaryText,
+          bodyHtml: textToBodyHtml(summaryText),
+          updatedAtLabel: "Synthétisé à l'instant",
+          timestampLabel: dateLabel,
+          tags: ['synthèse', 'documents'],
+          showChecklist: false,
+          checklistTitle: 'À noter',
+          checklist: existingCover?.checklist || [],
+          showSketchBlock: false,
+          sketchCaption: '',
+          sketchStrokes: existingCover?.sketchStrokes || [],
+          stickies: existingCover?.stickies || [],
+          pageStrokes: existingCover?.pageStrokes || [],
+          paperType: nb.defaultPaper,
+          sheetWidth: existingCover?.sheetWidth || 'wide',
+          isSynthesisCoverPage: true,
+          synthesisData: payload.synthesis,
+        };
+
+        const nonCoverPages = nb.pages.filter((p) => !p.isSynthesisCoverPage);
+
+        const appendedPages: NotePage[] = payload.appendTextPages
+          ? payload.extractedDocs
+              .map((doc, idx): NotePage | null => {
+                const matchingFile = payload.files.find(
+                  (f) => f.id === doc.id || f.name === doc.name
+                );
+                const textContent = (
+                  matchingFile?.plain ||
+                  doc.extractedText ||
+                  ''
+                ).trim();
+                if (!textContent) return null;
+                const htmlContent =
+                  matchingFile?.html && matchingFile.html.trim()
+                    ? matchingFile.html
+                    : textToBodyHtml(textContent);
+                return {
+                  id: `${nb.id}-doc-${nowStamp}-${idx}`,
+                  pageNumber: 0,
+                  title: doc.name.replace(/\.[^.]+$/, '') || doc.name,
+                  body: textContent,
+                  bodyHtml: htmlContent,
+                  updatedAtLabel: "Importé aujourd'hui",
+                  timestampLabel: dateLabel,
+                  tags: ['document'],
+                  showChecklist: false,
+                  checklistTitle: 'À noter',
+                  checklist: [],
+                  showSketchBlock: false,
+                  sketchCaption: '',
+                  sketchStrokes: [],
+                  stickies: [],
+                  pageStrokes: [],
+                  paperType: nb.defaultPaper,
+                };
+              })
+              .filter((p): p is NotePage => p !== null)
+          : [];
+
+        const renumberedPages = [
+          coverPage,
+          ...nonCoverPages,
+          ...appendedPages,
+        ].map((p, idx) => ({
+          ...p,
+          pageNumber: idx + 1,
+        }));
+
+        const existingMap = new Map<string, ImportedDocumentRecord>();
+        for (const prevDoc of nb.importedDocuments || []) {
+          existingMap.set(prevDoc.name, prevDoc);
+        }
+        for (const newDoc of payload.extractedDocs) {
+          existingMap.set(newDoc.name, newDoc);
+        }
+
+        return {
+          ...nb,
+          updatedAtLabel: "Modifié aujourd'hui",
+          activePageId: coverIdForSelection || coverPage.id,
+          pages: renumberedPages,
+          importedDocuments: Array.from(existingMap.values()),
+        };
+      })
+    );
+
+    if (payload.switchToPageView) {
+      setScreen('editor');
+    }
+  };
+
+  const handleAppendDocumentChat = (
+    notebookId: string,
+    messages: DocumentChatMessage[],
+    replaceAll = false
+  ) => {
+    updateStateWithNotebooks((notebooks) =>
+      notebooks.map((nb) => {
+        if (nb.id !== notebookId) return nb;
+        const nextHistory = replaceAll
+          ? messages
+          : [...(nb.documentChatHistory || []), ...messages].slice(-40);
+        return {
+          ...nb,
+          documentChatHistory: nextHistory,
+          updatedAtLabel: "Modifié aujourd'hui",
+        };
+      })
+    );
+  };
+
   return (
     <div ref={appContainerRef}>
       {screen === 'shelf' && (
@@ -723,6 +869,12 @@ export default function App() {
           onApplyAssistantAction={(action) =>
             handleApplyAssistantAction(activeNotebook.id, action)
           }
+          onApplyDocumentSynthesis={(payload) =>
+            handleApplyDocumentSynthesis(activeNotebook.id, payload)
+          }
+          onAppendDocumentChat={(messages, replaceAll) =>
+            handleAppendDocumentChat(activeNotebook.id, messages, replaceAll)
+          }
           onOpenBackupModal={() => setShowBackupModal(true)}
         />
       )}
@@ -747,6 +899,12 @@ export default function App() {
           }
           onApplyAssistantAction={(action) =>
             handleApplyAssistantAction(activeNotebook.id, action)
+          }
+          onApplyDocumentSynthesis={(payload) =>
+            handleApplyDocumentSynthesis(activeNotebook.id, {
+              ...payload,
+              switchToPageView: true,
+            })
           }
           onOpenBackupModal={() => setShowBackupModal(true)}
         />

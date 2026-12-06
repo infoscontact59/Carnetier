@@ -112,7 +112,7 @@ async function generateWithRetry<T>(fn: () => Promise<T>): Promise<T> {
 
 async function startServer() {
   const app = express();
-  app.use(express.json({ limit: '8mb' }));
+  app.use(express.json({ limit: '35mb' }));
 
   app.post('/api/sort-stickies', async (req, res) => {
     try {
@@ -645,6 +645,464 @@ async function startServer() {
       }
       res.status(500).json({
         error: `Impossible d'analyser ce carnet pour le moment : ${message}`,
+      });
+    }
+  });
+
+  const VALID_PDF_DATA_URL_RE =
+    /^data:application\/pdf;base64,([A-Za-z0-9+/=]+)$/;
+
+  app.post('/api/synthesize-documents', async (req, res) => {
+    try {
+      const apiKey = process.env.GEMINI_API_KEY?.trim();
+      if (!apiKey) {
+        res.status(503).json({
+          error:
+            "Clé API Gemini manquante dans les secrets du serveur (Settings > Secrets).",
+        });
+        return;
+      }
+
+      const notebookTitle =
+        typeof req.body?.notebookTitle === 'string'
+          ? req.body.notebookTitle.trim().slice(0, 160)
+          : 'Carnet';
+
+      interface ParsedNewDoc {
+        id: string;
+        name: string;
+        text: string;
+        pdfBase64Data?: string;
+      }
+      interface ParsedExistingDoc {
+        id: string;
+        name: string;
+        text: string;
+      }
+
+      const rawNewDocs: unknown[] = Array.isArray(req.body?.documents)
+        ? (req.body.documents as unknown[]).slice(0, 5)
+        : [];
+      const rawExistingDocs: unknown[] = Array.isArray(req.body?.existingDocuments)
+        ? (req.body.existingDocuments as unknown[]).slice(0, 15)
+        : [];
+
+      const parsedNewDocs = rawNewDocs
+        .map((item: unknown): ParsedNewDoc | null => {
+          if (!item || typeof item !== 'object') return null;
+          const obj = item as Record<string, unknown>;
+          const id =
+            typeof obj.id === 'string' ? obj.id.trim().slice(0, 120) : '';
+          const name =
+            typeof obj.name === 'string'
+              ? obj.name.trim().slice(0, 200)
+              : 'Document';
+          const text =
+            typeof obj.text === 'string' ? obj.text.trim().slice(0, 24000) : '';
+          let pdfBase64Data: string | undefined;
+          if (
+            typeof obj.pdfBase64 === 'string' &&
+            obj.pdfBase64.length <= 15_000_000
+          ) {
+            const match = VALID_PDF_DATA_URL_RE.exec(obj.pdfBase64);
+            if (match) {
+              pdfBase64Data = match[1];
+            }
+          }
+          if (!id || (!text && !pdfBase64Data)) return null;
+          return { id, name, text, pdfBase64Data };
+        })
+        .filter((d): d is ParsedNewDoc => d !== null);
+
+      if (parsedNewDocs.length === 0) {
+        res.status(400).json({
+          error:
+            'Aucun document PDF ou texte exploitable trouvé pour la synthèse.',
+        });
+        return;
+      }
+
+      const parsedExisting = rawExistingDocs
+        .map((item: unknown): ParsedExistingDoc | null => {
+          if (!item || typeof item !== 'object') return null;
+          const obj = item as Record<string, unknown>;
+          const id =
+            typeof obj.id === 'string' ? obj.id.trim().slice(0, 120) : '';
+          const name =
+            typeof obj.name === 'string' ? obj.name.trim().slice(0, 200) : '';
+          const text =
+            typeof obj.text === 'string' ? obj.text.trim().slice(0, 12000) : '';
+          if (!id || !name || !text) return null;
+          return { id, name, text };
+        })
+        .filter((d): d is ParsedExistingDoc => d !== null);
+
+      const parts: Array<
+        { text: string } | { inlineData: { mimeType: string; data: string } }
+      > = [
+        {
+          text: `Carnet cible : "${notebookTitle}". Voici les documents importés à analyser pour créer la Page de garde de synthèse.`,
+        },
+      ];
+
+      if (parsedExisting.length > 0) {
+        parts.push({
+          text:
+            'Documents déjà présents dans ce carnet :\n' +
+            parsedExisting
+              .map((d: ParsedExistingDoc) => `--- ${d.name} ---\n${d.text}`)
+              .join('\n\n'),
+        });
+      }
+
+      for (let i = 0; i < parsedNewDocs.length; i++) {
+        const doc = parsedNewDocs[i];
+        parts.push({
+          text: `\n=== Nouveau document #${i + 1} | id="${doc.id}" | nom="${doc.name}" ===\n${doc.text ? doc.text : '(Document PDF joint ci-dessous — lire toutes les pages attentivement)'}`,
+        });
+        if (doc.pdfBase64Data) {
+          parts.push({
+            inlineData: {
+              mimeType: 'application/pdf',
+              data: doc.pdfBase64Data,
+            },
+          });
+        }
+      }
+
+      const ai = createGeminiClient();
+      const response = await generateWithRetry(() =>
+        ai.models.generateContent({
+          model: 'gemini-4-hydrogen',
+          contents: { parts },
+          config: {
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+            systemInstruction: [
+              'Tu es un assistant documentaliste pour Carnetier.',
+              'À partir EXCLUSIVEMENT des documents fournis, génère STRICTEMENT un objet JSON en français avec :',
+              '1. keyPoints : exactement 3 points clés concis, clairs et factuels qui résument l’essentiel des documents.',
+              '2. importantDates : liste des dates importantes, échéances ou repères temporels trouvés (tableau vide si aucune date n’est mentionnée). Chaque objet a { date, event }.',
+              '3. quickQa : liste de 3 à 5 questions-réponses rapides ({ question, answer }) utiles pour retrouver immédiatement les informations majeures.',
+              '4. extractedDocs : pour CHAQUE nouveau document fourni (avec son id exact), un extrait textuel complet et structuré ({ id, extractedText }) contenant les faits, chiffres, noms, dates et sections essentiels afin que le mini-chat puisse y répondre fidèlement plus tard.',
+            ].join('\n'),
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                keyPoints: {
+                  type: Type.ARRAY,
+                  items: { type: Type.STRING },
+                },
+                importantDates: {
+                  type: Type.ARRAY,
+                  items: {
+                    type: Type.OBJECT,
+                    properties: {
+                      date: { type: Type.STRING },
+                      event: { type: Type.STRING },
+                    },
+                    required: ['date', 'event'],
+                  },
+                },
+                quickQa: {
+                  type: Type.ARRAY,
+                  items: {
+                    type: Type.OBJECT,
+                    properties: {
+                      question: { type: Type.STRING },
+                      answer: { type: Type.STRING },
+                    },
+                    required: ['question', 'answer'],
+                  },
+                },
+                extractedDocs: {
+                  type: Type.ARRAY,
+                  items: {
+                    type: Type.OBJECT,
+                    properties: {
+                      id: { type: Type.STRING },
+                      extractedText: { type: Type.STRING },
+                    },
+                    required: ['id', 'extractedText'],
+                  },
+                },
+              },
+              required: [
+                'keyPoints',
+                'importantDates',
+                'quickQa',
+                'extractedDocs',
+              ],
+            },
+          },
+        })
+      );
+
+      const parsed = JSON.parse((response.text ?? '{}').trim()) as Record<
+        string,
+        unknown
+      >;
+
+      const keyPoints = (
+        Array.isArray(parsed.keyPoints) ? parsed.keyPoints : []
+      )
+        .filter((pt): pt is string => typeof pt === 'string' && Boolean(pt.trim()))
+        .map((pt) => pt.trim().slice(0, 500))
+        .slice(0, 3);
+      while (keyPoints.length < 3) {
+        keyPoints.push(
+          keyPoints.length === 0
+            ? 'Synthèse générée à partir des documents importés.'
+            : 'Consultez les questions-réponses ou le mini-chat pour plus de détails.'
+        );
+      }
+
+      const importantDates = (
+        Array.isArray(parsed.importantDates) ? parsed.importantDates : []
+      )
+        .slice(0, 12)
+        .map((d) => {
+          if (!d || typeof d !== 'object') return null;
+          const dObj = d as Record<string, unknown>;
+          const date =
+            typeof dObj.date === 'string' ? dObj.date.trim().slice(0, 80) : '';
+          const event =
+            typeof dObj.event === 'string' ? dObj.event.trim().slice(0, 260) : '';
+          if (!date || !event) return null;
+          return { date, event };
+        })
+        .filter((x): x is { date: string; event: string } => x !== null);
+
+      const quickQa = (Array.isArray(parsed.quickQa) ? parsed.quickQa : [])
+        .slice(0, 6)
+        .map((qa) => {
+          if (!qa || typeof qa !== 'object') return null;
+          const qObj = qa as Record<string, unknown>;
+          const question =
+            typeof qObj.question === 'string'
+              ? qObj.question.trim().slice(0, 240)
+              : '';
+          const answer =
+            typeof qObj.answer === 'string'
+              ? qObj.answer.trim().slice(0, 600)
+              : '';
+          if (!question || !answer) return null;
+          return { question, answer };
+        })
+        .filter((x): x is { question: string; answer: string } => x !== null);
+
+      const extractedById = new Map<string, string>();
+      const rawExtracted = Array.isArray(parsed.extractedDocs)
+        ? parsed.extractedDocs
+        : [];
+      for (const ex of rawExtracted) {
+        if (!ex || typeof ex !== 'object') continue;
+        const exObj = ex as Record<string, unknown>;
+        const id = typeof exObj.id === 'string' ? exObj.id.trim() : '';
+        const extractedText =
+          typeof exObj.extractedText === 'string'
+            ? exObj.extractedText.trim().slice(0, 18000)
+            : '';
+        if (id && extractedText) {
+          extractedById.set(id, extractedText);
+        }
+      }
+
+      const extractedDocs = parsedNewDocs.map((doc: ParsedNewDoc) => ({
+        id: doc.id,
+        name: doc.name,
+        extractedText:
+          doc.text ||
+          extractedById.get(doc.id) ||
+          `Document PDF : ${doc.name}`,
+      }));
+
+      const allDocumentNames = Array.from(
+        new Set([
+          ...parsedExisting.map((d: ParsedExistingDoc) => d.name),
+          ...parsedNewDocs.map((d: ParsedNewDoc) => d.name),
+        ])
+      );
+
+      const nowDate = new Date();
+      const generatedAtLabel = nowDate.toLocaleDateString('fr-FR', {
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric',
+      });
+
+      res.json({
+        synthesis: {
+          documentNames: allDocumentNames,
+          generatedAtLabel,
+          keyPoints,
+          importantDates,
+          quickQa,
+        },
+        extractedDocs,
+      });
+    } catch (err: unknown) {
+      const status =
+        typeof err === 'object' && err !== null && 'status' in err
+          ? Number((err as { status?: number }).status)
+          : 500;
+      const message =
+        err instanceof Error ? err.message : 'Erreur serveur inattendue.';
+
+      if (status === 403 || status === 400 || message.includes('API_KEY_INVALID')) {
+        res.status(status).json({
+          error:
+            "Clé API Gemini invalide ou refusée. Vérifiez la clé dans Settings > Secrets.",
+        });
+        return;
+      }
+      if (status === 429) {
+        res.status(429).json({
+          error:
+            'Limite de requêtes Gemini atteinte. Réessayez dans quelques instants.',
+        });
+        return;
+      }
+      res.status(500).json({
+        error: `Impossible de synthétiser ces documents : ${message}`,
+      });
+    }
+  });
+
+  app.post('/api/document-chat', async (req, res) => {
+    try {
+      const apiKey = process.env.GEMINI_API_KEY?.trim();
+      if (!apiKey) {
+        res.status(503).json({
+          error:
+            "Clé API Gemini manquante dans les secrets du serveur (Settings > Secrets).",
+        });
+        return;
+      }
+
+      const notebookTitle =
+        typeof req.body?.notebookTitle === 'string'
+          ? req.body.notebookTitle.trim().slice(0, 160)
+          : 'Carnet';
+      const question =
+        typeof req.body?.question === 'string'
+          ? req.body.question.trim().slice(0, 1000)
+          : '';
+
+      if (!question) {
+        res.status(400).json({ error: 'Veuillez saisir une question.' });
+        return;
+      }
+
+      interface ChatDocItem {
+        name: string;
+        text: string;
+      }
+
+      const rawDocs: unknown[] = Array.isArray(req.body?.documents)
+        ? (req.body.documents as unknown[]).slice(0, 20)
+        : [];
+      const docs = rawDocs
+        .map((d: unknown): ChatDocItem | null => {
+          if (!d || typeof d !== 'object') return null;
+          const dObj = d as Record<string, unknown>;
+          const name =
+            typeof dObj.name === 'string' ? dObj.name.trim().slice(0, 200) : '';
+          const text =
+            typeof dObj.text === 'string' ? dObj.text.trim().slice(0, 16000) : '';
+          if (!name || !text) return null;
+          return { name, text };
+        })
+        .filter((d): d is ChatDocItem => d !== null);
+
+      if (docs.length === 0) {
+        res.status(400).json({
+          error: 'Aucun document importé dans ce carnet à interroger.',
+        });
+        return;
+      }
+
+      const rawHistory: unknown[] = Array.isArray(req.body?.history)
+        ? (req.body.history as unknown[]).slice(-10)
+        : [];
+      const historyText = rawHistory
+        .map((m: unknown) => {
+          if (!m || typeof m !== 'object') return '';
+          const mObj = m as Record<string, unknown>;
+          const role = mObj.role === 'assistant' ? 'Assistant' : 'Utilisateur';
+          const txt =
+            typeof mObj.text === 'string' ? mObj.text.trim().slice(0, 1000) : '';
+          return txt ? `${role} : ${txt}` : '';
+        })
+        .filter(Boolean)
+        .join('\n');
+
+      const docsBundle = docs
+        .map((d: ChatDocItem, i: number) => `=== Document #${i + 1} : ${d.name} ===\n${d.text}`)
+        .join('\n\n')
+        .slice(0, 32000);
+
+      const prompt = [
+        `Carnet : "${notebookTitle}"`,
+        '',
+        'DOCUMENTS IMPORTÉS DU CARNET (SOURCE EXCLUSIVE) :',
+        docsBundle,
+        '',
+        historyText ? `HISTORIQUE RÉCENT :\n${historyText}\n` : '',
+        `QUESTION DE L'UTILISATEUR :\n${question}`,
+      ]
+        .filter(Boolean)
+        .join('\n');
+
+      const ai = createGeminiClient();
+      const response = await generateWithRetry(() =>
+        ai.models.generateContent({
+          model: 'gemini-4-hydrogen',
+          contents: prompt,
+          config: {
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+            systemInstruction: [
+              'Tu es le mini-chat documentaire intégré à une Page de garde de synthèse dans Carnetier.',
+              'RÈGLE ABSOLUE : Tu dois répondre UNIQUEMENT à partir des documents importés de ce carnet fournis ci-dessus.',
+              "N'utilise aucune connaissance extérieure, n'extrapole pas et n'invente jamais de faits ou de chiffres.",
+              "Si la réponse ne se trouve pas dans ces documents, réponds exactement et poliment : « Cette information ne figure pas dans les documents importés de ce carnet. »",
+              'Cite le nom du document concerné quand c’est utile. Réponds en français clair et concis.',
+            ].join('\n'),
+          },
+        })
+      );
+
+      const answer = (response.text ?? '').trim();
+      if (!answer) {
+        res.status(502).json({ error: 'Aucune réponse reçue de Gemini.' });
+        return;
+      }
+
+      res.json({ answer });
+    } catch (err: unknown) {
+      const status =
+        typeof err === 'object' && err !== null && 'status' in err
+          ? Number((err as { status?: number }).status)
+          : 500;
+      const message =
+        err instanceof Error ? err.message : 'Erreur serveur inattendue.';
+
+      if (status === 403 || status === 400 || message.includes('API_KEY_INVALID')) {
+        res.status(status).json({
+          error:
+            "Clé API Gemini invalide ou refusée. Vérifiez la clé dans Settings > Secrets.",
+        });
+        return;
+      }
+      if (status === 429) {
+        res.status(429).json({
+          error:
+            'Limite de requêtes Gemini atteinte. Réessayez dans quelques instants.',
+        });
+        return;
+      }
+      res.status(500).json({
+        error: `Impossible de répondre pour le moment : ${message}`,
       });
     }
   });

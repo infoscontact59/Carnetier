@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ChecklistItem,
+  DocumentChatMessage,
+  ImportedDocumentRecord,
   Notebook,
   NotebookDetectedTheme,
   NotebookMode,
@@ -12,6 +14,7 @@ import {
   StrokePath,
   StrokePoint,
   StylusTool,
+  SynthesisCoverData,
 } from '../types';
 import {
   buildSmoothPath,
@@ -23,10 +26,16 @@ import {
   exportPageAsDoc,
   exportPageAsPdf,
   htmlToPlainText,
-  importExternalDocument,
 } from '../utils/storage';
+import {
+  MAX_IMPORT_FILES,
+  prepareImportableDocuments,
+  PreparedImportFile,
+} from '../utils/documentSynthesis';
 import { NotebookAssistantAction } from '../utils/notebookAssistant';
 import { NotebookAssistantPanel } from './NotebookAssistantPanel';
+import { SynthesisCoverCard } from './SynthesisCoverCard';
+import { DocumentImportModal } from './DocumentImportModal';
 import { useMovablePanel } from '../hooks/useMovablePanel';
 import { useVoiceDictation, useVoiceReader } from '../utils/speech';
 import {
@@ -52,6 +61,16 @@ interface NoteEditorViewProps {
     assistantMemorySummary?: string;
   }) => void;
   onApplyAssistantAction: (action: NotebookAssistantAction) => void;
+  onApplyDocumentSynthesis: (payload: {
+    synthesis: SynthesisCoverData;
+    extractedDocs: ImportedDocumentRecord[];
+    files: PreparedImportFile[];
+    appendTextPages: boolean;
+  }) => void;
+  onAppendDocumentChat: (
+    messages: DocumentChatMessage[],
+    replaceAll?: boolean
+  ) => void;
   onOpenBackupModal: () => void;
 }
 
@@ -102,6 +121,8 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
   onUpdatePage,
   onUpdateNotebookMeta,
   onApplyAssistantAction,
+  onApplyDocumentSynthesis,
+  onAppendDocumentChat,
   onOpenBackupModal,
 }) => {
   const [activeTool, setActiveTool] = useState<StylusTool>('text');
@@ -114,6 +135,9 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [showShareMenu, setShowShareMenu] = useState(false);
   const [showAssistant, setShowAssistant] = useState(false);
+  const [pendingSynthesisFiles, setPendingSynthesisFiles] = useState<
+    PreparedImportFile[] | null
+  >(null);
   const [pendingImportDoc, setPendingImportDoc] = useState<{
     title: string;
     html: string;
@@ -886,21 +910,41 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
   };
 
   const handleImportFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+    const fileList = e.target.files ? Array.from(e.target.files) : [];
     e.target.value = '';
-    if (!file) return;
+    if (fileList.length === 0) return;
     try {
-      const imported = await importExternalDocument(file);
-      const hasExistingContent = Boolean(
-        page.title.trim() || htmlToPlainText(page.bodyHtml || page.body).trim()
-      );
-      if (hasExistingContent) {
-        setPendingImportDoc(imported);
-      } else {
-        applyImportedDocument(imported, 'replace');
+      if (fileList.length > MAX_IMPORT_FILES) {
+        showToast(`Maximum ${MAX_IMPORT_FILES} documents par import.`);
       }
-    } catch {
-      showToast('Impossible de lire ce fichier');
+      const prepared = await prepareImportableDocuments(fileList);
+      setPendingSynthesisFiles(prepared);
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Impossible de lire ce fichier'
+      );
+    }
+  };
+
+  const handleFallbackPlainImport = (textFiles: PreparedImportFile[]) => {
+    setPendingSynthesisFiles(null);
+    if (textFiles.length === 0) return;
+    const combined = {
+      title:
+        textFiles.length === 1
+          ? textFiles[0].title
+          : `${textFiles.length} documents importés`,
+      html: textFiles.map((f) => f.html).join('<hr style="margin:12px 0;border:0;border-top:1px solid #d7c2bc;" />'),
+      plain: textFiles.map((f) => f.plain).join('\n\n'),
+    };
+    const hasExistingContent = Boolean(
+      !page.isSynthesisCoverPage &&
+        (page.title.trim() || htmlToPlainText(page.bodyHtml || page.body).trim())
+    );
+    if (hasExistingContent && !page.isSynthesisCoverPage) {
+      setPendingImportDoc(combined);
+    } else {
+      applyImportedDocument(combined, 'replace');
     }
   };
 
@@ -1226,7 +1270,8 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
             <input
               ref={importFileInputRef}
               type="file"
-              accept=".txt,.md,.html,.htm,.doc,.docx,.rtf"
+              multiple
+              accept=".pdf,.txt,.md,.html,.htm,.doc,.docx,.rtf,application/pdf,text/plain"
               onChange={handleImportFileSelect}
               className="hidden"
             />
@@ -1234,8 +1279,8 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
             <button
               type="button"
               onClick={() => importFileInputRef.current?.click()}
-              title="Importer un document (.txt, .docx, .doc, .html, .rtf)"
-              aria-label="Importer un document"
+              title="Importer des documents (.pdf, .txt, .docx, .md...)"
+              aria-label="Importer des documents"
               className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-light-surface-container-low text-light-on-surface border border-light-outline-variant hover:border-light-primary transition-colors shrink-0"
             >
               <span className="material-symbols-outlined text-[17px] text-light-primary" aria-hidden="true">
@@ -1522,40 +1567,51 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
             </div>
           </div>
 
-          {/* Editable Note Title & Clean Quick-Note Body */}
-          <div className="flex flex-col gap-3 flex-1">
-            <input
-              type="text"
-              value={page.title}
-              onChange={(e) => {
-                const now = Date.now();
-                const push = now - lastTextUndoTimeRef.current > 1000;
-                if (push) lastTextUndoTimeRef.current = now;
-                commitPageChange({ ...page, title: e.target.value }, push);
-              }}
-              aria-label="Titre de la note"
-              placeholder="Titre de la fiche..."
-              className="w-full bg-transparent border-0 p-0 font-display text-display-lg-mobile sm:text-display-lg text-light-on-surface focus:outline-none focus:ring-0"
+          {/* Cardstock Synthesis Cover Page OR Standard Quick-Note Body */}
+          {page.isSynthesisCoverPage && page.synthesisData ? (
+            <SynthesisCoverCard
+              notebookTitle={notebook.title}
+              synthesis={page.synthesisData}
+              importedDocuments={notebook.importedDocuments || []}
+              chatHistory={notebook.documentChatHistory || []}
+              onAppendChatMessages={onAppendDocumentChat}
+              onRequestAddDocuments={() => importFileInputRef.current?.click()}
             />
+          ) : (
+            <div className="flex flex-col gap-3 flex-1">
+              <input
+                type="text"
+                value={page.title}
+                onChange={(e) => {
+                  const now = Date.now();
+                  const push = now - lastTextUndoTimeRef.current > 1000;
+                  if (push) lastTextUndoTimeRef.current = now;
+                  commitPageChange({ ...page, title: e.target.value }, push);
+                }}
+                aria-label="Titre de la note"
+                placeholder="Titre de la fiche..."
+                className="w-full bg-transparent border-0 p-0 font-display text-display-lg-mobile sm:text-display-lg text-light-on-surface focus:outline-none focus:ring-0"
+              />
 
-            <div
-              ref={editorRef}
-              contentEditable={activeTool === 'text'}
-              suppressContentEditableWarning
-              onInput={handleRichTextInput}
-              role="textbox"
-              aria-multiline="true"
-              aria-label="Contenu de la note"
-              data-placeholder="Commencez à écrire sur la feuille..."
-              style={{
-                fontFamily: 'var(--font-body)',
-                fontSize: '17px',
-                color: '#241916',
-                lineHeight: 1.6,
-              }}
-              className="w-full flex-1 min-h-[200px] bg-transparent border-0 p-0 focus:outline-none empty:before:content-[attr(data-placeholder)] empty:before:text-light-outline"
-            />
-          </div>
+              <div
+                ref={editorRef}
+                contentEditable={activeTool === 'text'}
+                suppressContentEditableWarning
+                onInput={handleRichTextInput}
+                role="textbox"
+                aria-multiline="true"
+                aria-label="Contenu de la note"
+                data-placeholder="Commencez à écrire sur la feuille..."
+                style={{
+                  fontFamily: 'var(--font-body)',
+                  fontSize: '17px',
+                  color: '#241916',
+                  lineHeight: 1.6,
+                }}
+                className="w-full flex-1 min-h-[200px] bg-transparent border-0 p-0 focus:outline-none empty:before:content-[attr(data-placeholder)] empty:before:text-light-outline"
+              />
+            </div>
+          )}
 
           {/* Movable Sticky Post-it Cards (Merged from Tableau libre) */}
           {stickies.length > 0 && (
@@ -2341,6 +2397,21 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
             </div>
           </div>
         </div>
+      )}
+
+      {pendingSynthesisFiles && (
+        <DocumentImportModal
+          notebookTitle={notebook.title}
+          files={pendingSynthesisFiles}
+          existingDocuments={notebook.importedDocuments || []}
+          onClose={() => setPendingSynthesisFiles(null)}
+          onConfirmSynthesis={(payload) => {
+            setPendingSynthesisFiles(null);
+            onApplyDocumentSynthesis(payload);
+            showToast('Page de garde de synthèse créée');
+          }}
+          onImportWithoutAi={handleFallbackPlainImport}
+        />
       )}
 
       <NotebookAssistantPanel

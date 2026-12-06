@@ -2195,13 +2195,45 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                         </span>
                       </div>
 
-                      <h3 className="font-headline text-headline-lg text-light-on-surface text-balance">
-                        {activePage.title || 'Page vierge'}
-                      </h3>
-                      <p className="font-body text-body-lg text-light-on-surface-variant max-w-prose text-pretty">
-                        {activePage.body ||
-                          'Feuille vierge prête pour écrire, dessiner au stylet ou ajouter une liste.'}
-                      </p>
+                      {activePage.isSynthesisCoverPage && activePage.synthesisData ? (
+                        <div className="rounded-lg bg-[#FAF3E6] border border-[#CBB295] p-4 flex flex-col gap-2.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#98391D] text-white font-mono text-[10px] uppercase tracking-wider">
+                              <span className="material-symbols-outlined text-[12px]">
+                                inventory_2
+                              </span>
+                              Fiche cartonnée · Synthèse IA
+                            </span>
+                            <span className="font-mono text-[11px] text-[#6D5A4B]">
+                              {activePage.synthesisData.documentNames.length} document
+                              {activePage.synthesisData.documentNames.length > 1 ? 's' : ''}
+                            </span>
+                          </div>
+                          <h3 className="font-headline text-title-lg text-[#241916]">
+                            {activePage.title || 'Page de garde de synthèse'}
+                          </h3>
+                          <ol className="flex flex-col gap-1.5">
+                            {activePage.synthesisData.keyPoints.slice(0, 3).map((pt, i) => (
+                              <li key={i} className="flex items-start gap-2 text-xs text-[#241916]">
+                                <span className="font-mono font-semibold text-[#98391D]">
+                                  {i + 1}.
+                                </span>
+                                <span className="line-clamp-2">{pt}</span>
+                              </li>
+                            ))}
+                          </ol>
+                        </div>
+                      ) : (
+                        <>
+                          <h3 className="font-headline text-headline-lg text-light-on-surface text-balance">
+                            {activePage.title || 'Page vierge'}
+                          </h3>
+                          <p className="font-body text-body-lg text-light-on-surface-variant max-w-prose text-pretty">
+                            {activePage.body ||
+                              'Feuille vierge prête pour écrire, dessiner au stylet ou ajouter une liste.'}
+                          </p>
+                        </>
+                      )}
 
                       {activePage.checklist.length > 0 && (
                         <ul

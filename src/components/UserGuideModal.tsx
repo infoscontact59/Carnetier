@@ -86,9 +86,9 @@ const GUIDE_CHAPTERS: GuideChapter[] = [
       },
       {
         icon: 'open_in_full',
-        title: 'Papier, dimensions et import',
+        title: 'Papier, dimensions et import intelligent',
         description:
-          'Alternez entre papier Pointillé, Ligné ou Vierge, élargissez la feuille depuis la barre du haut, ajustez sa hauteur en bas de page (- / +) et importez un fichier (.txt, .docx, .doc, .html, .rtf) en un clic.',
+          'Alternez entre papier Pointillé, Ligné ou Vierge, élargissez la feuille depuis la barre du haut et importez un ou plusieurs documents (.pdf, .txt, .docx, .md). Gemini crée automatiquement une fiche cartonnée de synthèse en début de carnet (3 points clés, dates, Q&R) avec un mini-chat limité à ces documents.',
       },
       {
         icon: 'drag_indicator',

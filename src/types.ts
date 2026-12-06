@@ -86,6 +86,40 @@ export interface LooseStickyNote {
   strokes: StrokePath[];
 }
 
+export interface SynthesisDateItem {
+  date: string;
+  event: string;
+}
+
+export interface SynthesisQaItem {
+  question: string;
+  answer: string;
+}
+
+export interface SynthesisCoverData {
+  documentNames: string[];
+  generatedAtLabel: string;
+  keyPoints: string[];
+  importantDates: SynthesisDateItem[];
+  quickQa: SynthesisQaItem[];
+}
+
+export interface ImportedDocumentRecord {
+  id: string;
+  name: string;
+  mimeType: string;
+  sizeBytes: number;
+  addedAtLabel: string;
+  extractedText: string;
+}
+
+export interface DocumentChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  timestampLabel: string;
+}
+
 export interface NotePage {
   id: string;
   pageNumber: number;
@@ -110,6 +144,8 @@ export interface NotePage {
   paperType: PaperType;
   sheetWidth?: 'standard' | 'wide' | 'full';
   sheetMinHeight?: number;
+  isSynthesisCoverPage?: boolean;
+  synthesisData?: SynthesisCoverData;
 }
 
 export interface BoardCard {
@@ -158,6 +194,8 @@ export interface Notebook {
   customInstruction?: string;
   detectedThemes?: NotebookDetectedTheme[];
   assistantMemorySummary?: string;
+  importedDocuments?: ImportedDocumentRecord[];
+  documentChatHistory?: DocumentChatMessage[];
   spineHeight: 'sm' | 'md' | 'lg';
   spineWidth: 'sm' | 'md' | 'lg';
   updatedAtLabel: string;

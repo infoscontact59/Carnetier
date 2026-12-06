@@ -1,18 +1,24 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  ImportedDocumentRecord,
   Notebook,
   NotebookDetectedTheme,
   NotebookMode,
   NotebookPersonalityId,
   NotePage,
+  SynthesisCoverData,
 } from '../types';
 import {
   buildNoteExportHtml,
   exportPageAsDoc,
   exportPageAsPdf,
   htmlToPlainText,
-  importExternalDocument,
 } from '../utils/storage';
+import {
+  MAX_IMPORT_FILES,
+  prepareImportableDocuments,
+  PreparedImportFile,
+} from '../utils/documentSynthesis';
 import {
   ActiveEditorFormats,
   INITIAL_EDITOR_FORMATS,
@@ -20,6 +26,7 @@ import {
 } from '../utils/editorFormats';
 import { NotebookAssistantAction } from '../utils/notebookAssistant';
 import { NotebookAssistantPanel } from './NotebookAssistantPanel';
+import { DocumentImportModal } from './DocumentImportModal';
 import { useMovablePanel } from '../hooks/useMovablePanel';
 import { useVoiceDictation, useVoiceReader } from '../utils/speech';
 import {
@@ -43,6 +50,12 @@ interface DocumentEditorViewProps {
     assistantMemorySummary?: string;
   }) => void;
   onApplyAssistantAction: (action: NotebookAssistantAction) => void;
+  onApplyDocumentSynthesis: (payload: {
+    synthesis: SynthesisCoverData;
+    extractedDocs: ImportedDocumentRecord[];
+    files: PreparedImportFile[];
+    appendTextPages: boolean;
+  }) => void;
   onOpenBackupModal: () => void;
 }
 
@@ -79,6 +92,7 @@ export const DocumentEditorView: React.FC<DocumentEditorViewProps> = ({
   onUpdatePage,
   onUpdateNotebookMeta,
   onApplyAssistantAction,
+  onApplyDocumentSynthesis,
   onOpenBackupModal,
 }) => {
   const [showAssistant, setShowAssistant] = useState(false);
@@ -94,6 +108,9 @@ export const DocumentEditorView: React.FC<DocumentEditorViewProps> = ({
   const [activeFormats, setActiveFormats] = useState<ActiveEditorFormats>(
     INITIAL_EDITOR_FORMATS
   );
+  const [pendingSynthesisFiles, setPendingSynthesisFiles] = useState<
+    PreparedImportFile[] | null
+  >(null);
   const [pendingImportDoc, setPendingImportDoc] = useState<{
     title: string;
     html: string;
@@ -353,19 +370,40 @@ export const DocumentEditorView: React.FC<DocumentEditorViewProps> = ({
   };
 
   const handleImportFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+    const fileList = e.target.files ? Array.from(e.target.files) : [];
     e.target.value = '';
-    if (!file) return;
+    if (fileList.length === 0) return;
     try {
-      const imported = await importExternalDocument(file);
-      const hasContent = Boolean(htmlToPlainText(getCurrentHtml()).trim());
-      if (hasContent) {
-        setPendingImportDoc(imported);
-      } else {
-        applyImportedDocument(imported, 'replace');
+      if (fileList.length > MAX_IMPORT_FILES) {
+        showToast(`Maximum ${MAX_IMPORT_FILES} documents par import.`);
       }
-    } catch {
-      showToast('Impossible de lire ce document.');
+      const prepared = await prepareImportableDocuments(fileList);
+      setPendingSynthesisFiles(prepared);
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Impossible de lire ce document.'
+      );
+    }
+  };
+
+  const handleFallbackPlainImport = (textFiles: PreparedImportFile[]) => {
+    setPendingSynthesisFiles(null);
+    if (textFiles.length === 0) return;
+    const combined = {
+      title:
+        textFiles.length === 1
+          ? textFiles[0].title
+          : `${textFiles.length} documents importés`,
+      html: textFiles
+        .map((f) => f.html)
+        .join('<hr style="margin:14px 0;border:0;border-top:1px solid #d7c2bc;" />'),
+      plain: textFiles.map((f) => f.plain).join('\n\n'),
+    };
+    const hasContent = Boolean(htmlToPlainText(getCurrentHtml()).trim());
+    if (hasContent) {
+      setPendingImportDoc(combined);
+    } else {
+      applyImportedDocument(combined, 'replace');
     }
   };
 
@@ -614,7 +652,8 @@ export const DocumentEditorView: React.FC<DocumentEditorViewProps> = ({
               <input
                 ref={importFileInputRef}
                 type="file"
-                accept=".txt,.md,.html,.htm,.doc,.docx,.rtf"
+                multiple
+                accept=".pdf,.txt,.md,.html,.htm,.doc,.docx,.rtf,application/pdf,text/plain"
                 onChange={handleImportFileSelect}
                 className="hidden"
               />
@@ -622,8 +661,8 @@ export const DocumentEditorView: React.FC<DocumentEditorViewProps> = ({
               <button
                 type="button"
                 onClick={() => importFileInputRef.current?.click()}
-                aria-label="Importer un document"
-                title="Importer un document (.txt, .docx, .doc, .html, .rtf)"
+                aria-label="Importer des documents"
+                title="Importer des documents (.pdf, .txt, .docx, .md...)"
                 className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-light-surface-container-low text-light-on-surface border border-light-outline-variant hover:border-light-primary transition-colors shrink-0"
               >
                 <span className="material-symbols-outlined text-[17px] text-light-primary">
@@ -1221,6 +1260,20 @@ export const DocumentEditorView: React.FC<DocumentEditorViewProps> = ({
             </div>
           </div>
         </div>
+      )}
+
+      {pendingSynthesisFiles && (
+        <DocumentImportModal
+          notebookTitle={notebook.title}
+          files={pendingSynthesisFiles}
+          existingDocuments={notebook.importedDocuments || []}
+          onClose={() => setPendingSynthesisFiles(null)}
+          onConfirmSynthesis={(payload) => {
+            setPendingSynthesisFiles(null);
+            onApplyDocumentSynthesis(payload);
+          }}
+          onImportWithoutAi={handleFallbackPlainImport}
+        />
       )}
 
       <NotebookAssistantPanel

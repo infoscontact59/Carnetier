@@ -2,6 +2,8 @@ import {
   BoardCard,
   CarnetierState,
   DEFAULT_CATEGORIES,
+  DocumentChatMessage,
+  ImportedDocumentRecord,
   Notebook,
   NotebookDetectedTheme,
   NotebookPersonalityId,
@@ -118,6 +120,32 @@ export function normalizeNotebook(nb: Notebook): Notebook {
         .slice(0, 6)
     : [];
 
+  const importedDocuments: ImportedDocumentRecord[] = Array.isArray(
+    nb.importedDocuments
+  )
+    ? nb.importedDocuments.filter(
+        (d): d is ImportedDocumentRecord =>
+          Boolean(d) &&
+          typeof d === 'object' &&
+          typeof d.id === 'string' &&
+          typeof d.name === 'string' &&
+          typeof d.extractedText === 'string'
+      )
+    : [];
+
+  const documentChatHistory: DocumentChatMessage[] = Array.isArray(
+    nb.documentChatHistory
+  )
+    ? nb.documentChatHistory.filter(
+        (m): m is DocumentChatMessage =>
+          Boolean(m) &&
+          typeof m === 'object' &&
+          typeof m.id === 'string' &&
+          (m.role === 'user' || m.role === 'assistant') &&
+          typeof m.text === 'string'
+      )
+    : [];
+
   return {
     ...nb,
     defaultPaper: normalizedPaper,
@@ -130,6 +158,8 @@ export function normalizeNotebook(nb: Notebook): Notebook {
       typeof nb.assistantMemorySummary === 'string'
         ? nb.assistantMemorySummary
         : '',
+    importedDocuments,
+    documentChatHistory,
     pages: normalizedPages,
   };
 }
