@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { NotebookPersonalityId } from '../types';
+import { NotebookPersonalityId, WebSourceLink } from '../types';
 import {
   getSpeechRecognitionCtor,
   isSpeechRecognitionSupported,
@@ -26,6 +26,25 @@ export interface VoiceConversationTurnRequest {
 export interface VoiceConversationTurnResult {
   texte_mis_a_jour: string;
   reponse_vocale: string;
+  sources?: WebSourceLink[];
+}
+
+function sanitizeSources(raw: unknown): WebSourceLink[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter(
+      (s): s is WebSourceLink =>
+        Boolean(s) &&
+        typeof s === 'object' &&
+        typeof (s as WebSourceLink).uri === 'string' &&
+        ((s as WebSourceLink).uri.startsWith('https://') ||
+          (s as WebSourceLink).uri.startsWith('http://'))
+    )
+    .map((s) => ({
+      title: typeof s.title === 'string' ? s.title.trim() : '',
+      uri: s.uri.trim(),
+    }))
+    .slice(0, 4);
 }
 
 export async function requestVoiceConversationTurn(
@@ -54,6 +73,7 @@ export async function requestVoiceConversationTurn(
   return {
     texte_mis_a_jour: data.texte_mis_a_jour.trim(),
     reponse_vocale: data.reponse_vocale.trim(),
+    sources: sanitizeSources(data.sources),
   };
 }
 
@@ -103,7 +123,7 @@ interface RecognitionLike {
 
 interface UseConversationalVoiceWriterOptions {
   getContext: () => Omit<VoiceConversationTurnRequest, 'transcript'>;
-  onApplyUpdatedText: (updatedText: string) => void;
+  onApplyUpdatedText: (updatedText: string, sources?: WebSourceLink[]) => void;
   onBeforeStart?: () => void;
   onErrorNotice?: (message: string) => void;
 }
@@ -197,7 +217,7 @@ export function useConversationalVoiceWriter({
           return;
         }
 
-        onApplyRef.current(result.texte_mis_a_jour);
+        onApplyRef.current(result.texte_mis_a_jour, result.sources);
         setLastAiReply(result.reponse_vocale);
         setPhase('speaking');
 

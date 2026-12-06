@@ -16,6 +16,7 @@ import {
   requestNotebookAnalysis,
   requestNotebookQuickAction,
 } from '../utils/notebookAssistant';
+import { WebSourcesFooter } from './WebSourcesFooter';
 
 interface NotebookAssistantPanelProps {
   isOpen: boolean;
@@ -146,6 +147,7 @@ export const NotebookAssistantPanel: React.FC<NotebookAssistantPanelProps> = ({
       description: '',
       items: [],
       content: quickResult.answer,
+      sources: quickResult.sources,
     });
     setQuickInserted(true);
   };
@@ -362,6 +364,8 @@ export const NotebookAssistantPanel: React.FC<NotebookAssistantPanelProps> = ({
                       {quickResult.answer}
                     </div>
 
+                    <WebSourcesFooter sources={quickResult.sources} compact />
+
                     <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-light-outline-variant/60">
                       <button
                         type="button"
@@ -540,6 +544,7 @@ export const NotebookAssistantPanel: React.FC<NotebookAssistantPanelProps> = ({
                       <span>{analysis.moodOrTone}</span>
                     </div>
                   )}
+                  <WebSourcesFooter sources={analysis?.sources} compact />
                 </section>
               )}
 

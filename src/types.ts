@@ -77,6 +77,11 @@ export interface NoteStickyItem {
   y: number;
 }
 
+export interface WebSourceLink {
+  title: string;
+  uri: string;
+}
+
 export interface LooseStickyNote {
   id: string;
   color: StickyColor;
@@ -84,6 +89,7 @@ export interface LooseStickyNote {
   title: string;
   body: string;
   strokes: StrokePath[];
+  webSources?: WebSourceLink[];
 }
 
 export interface SynthesisDateItem {
@@ -146,6 +152,7 @@ export interface NotePage {
   sheetMinHeight?: number;
   isSynthesisCoverPage?: boolean;
   synthesisData?: SynthesisCoverData;
+  webSources?: WebSourceLink[];
 }
 
 export interface BoardCard {

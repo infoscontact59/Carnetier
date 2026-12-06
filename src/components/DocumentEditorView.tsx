@@ -34,6 +34,7 @@ import {
   useConversationalVoiceWriter,
 } from '../utils/voiceConversation';
 import { ConversationalVoiceBanner } from './ConversationalVoiceBanner';
+import { WebSourcesFooter } from './WebSourcesFooter';
 import {
   APP_BG_PRESETS,
   loadAppBackground,
@@ -191,7 +192,7 @@ export const DocumentEditorView: React.FC<DocumentEditorViewProps> = ({
       personalityId: notebook.personalityId,
       customInstruction: notebook.customInstruction,
     }),
-    onApplyUpdatedText: (updatedText) => {
+    onApplyUpdatedText: (updatedText, sources) => {
       const targetPage = pageRef.current;
       const previousHtml =
         targetPage.documentHtml ?? buildNoteExportHtml(targetPage);
@@ -201,7 +202,22 @@ export const DocumentEditorView: React.FC<DocumentEditorViewProps> = ({
       if (editorRef.current && editorRef.current.innerHTML !== nextHtml) {
         editorRef.current.innerHTML = nextHtml;
       }
-      onUpdatePage({ ...targetPage, documentHtml: nextHtml });
+      const nextSources =
+        sources && sources.length > 0
+          ? Array.from(
+              new Map(
+                [...(targetPage.webSources || []), ...sources].map((s) => [
+                  s.uri,
+                  s,
+                ])
+              ).values()
+            ).slice(0, 6)
+          : targetPage.webSources;
+      onUpdatePage({
+        ...targetPage,
+        documentHtml: nextHtml,
+        webSources: nextSources,
+      });
     },
     onBeforeStart: () => {
       voiceReader.stop();
@@ -1203,6 +1219,7 @@ export const DocumentEditorView: React.FC<DocumentEditorViewProps> = ({
             }}
             className="document-prose w-full min-h-[800px] focus:outline-none empty:before:content-[attr(data-placeholder)] empty:before:text-light-outline"
           />
+          <WebSourcesFooter sources={page.webSources} className="mt-6" />
         </article>
       </main>
 

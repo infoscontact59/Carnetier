@@ -11,10 +11,12 @@ import {
   NotebookPersonalityId,
   ShelfCategory,
   StickyColor,
+  WebSourceLink,
 } from '../types';
 import { PWAInstallButton } from './PWAInstallButton';
 import { LooseStickiesWorkspace } from './LooseStickiesWorkspace';
 import { ConversationalVoiceBanner } from './ConversationalVoiceBanner';
+import { WebSourcesFooter } from './WebSourcesFooter';
 import { useMovablePanel } from '../hooks/useMovablePanel';
 import { compressImageFileToDataUrl } from '../utils/storage';
 import {
@@ -125,7 +127,8 @@ interface BookshelfViewProps {
   onRestoreNotebooksSnapshot: (snapshot: Notebook[]) => void;
   onAppendVoiceNote: (
     notebookId: string,
-    content: string
+    content: string,
+    sources?: WebSourceLink[]
   ) => { notebookTitle: string; pageId: string } | null;
 }
 
@@ -297,7 +300,11 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
       if (!content) return null;
 
       if (result.carnet_id) {
-        const added = onAppendVoiceNote(result.carnet_id, content);
+        const added = onAppendVoiceNote(
+          result.carnet_id,
+          content,
+          result.sources
+        );
         if (added) {
           pulseTargetNotebook(result.carnet_id);
           return `Ajouté dans « ${added.notebookTitle} »`;
@@ -322,6 +329,10 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
           title: stickyTitle,
           body: content,
           strokes: [],
+          webSources:
+            result.sources && result.sources.length > 0
+              ? result.sources
+              : undefined,
         },
       ]);
       return 'Post-it ajouté sur l’espace de travail';
@@ -2396,6 +2407,12 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                           ))}
                         </ul>
                       )}
+
+                      <WebSourcesFooter
+                        sources={activePage.webSources}
+                        compact
+                        className="mt-1"
+                      />
                     </article>
                   ) : (
                     <div className="col-span-7 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant p-8 flex flex-col items-center justify-center text-center gap-4">

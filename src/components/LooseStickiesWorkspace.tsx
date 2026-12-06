@@ -7,6 +7,7 @@ import {
 } from '../types';
 import { buildSmoothPath, getNormalizedPointerCoords } from '../utils/ink';
 import { hasStickyContent } from '../utils/stickySort';
+import { WebSourcesFooter } from './WebSourcesFooter';
 
 interface LooseStickiesWorkspaceProps {
   stickies: LooseStickyNote[];
@@ -376,6 +377,8 @@ export const LooseStickiesWorkspace: React.FC<LooseStickiesWorkspaceProps> = ({
                     />
                   </div>
                 )}
+
+                <WebSourcesFooter sources={sticky.webSources} compact />
               </div>
             );
           })}

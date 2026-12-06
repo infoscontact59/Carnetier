@@ -14,6 +14,7 @@ import {
   PaperType,
   ShelfCategory,
   SynthesisCoverData,
+  WebSourceLink,
 } from './types';
 import {
   formatCurrentDateLabel,
@@ -70,6 +71,23 @@ function formatAssistantResultAsDocumentHtml(title: string, content: string): st
     })
     .join('');
   return `<h1>${esc(title)}</h1>${blocks}`;
+}
+
+function mergeWebSources(
+  existing?: WebSourceLink[],
+  incoming?: WebSourceLink[]
+): WebSourceLink[] | undefined {
+  const combined = [...(existing || []), ...(incoming || [])];
+  if (combined.length === 0) return undefined;
+  const seen = new Set<string>();
+  const deduped: WebSourceLink[] = [];
+  for (const item of combined) {
+    if (!item?.uri || seen.has(item.uri)) continue;
+    seen.add(item.uri);
+    deduped.push(item);
+    if (deduped.length >= 6) break;
+  }
+  return deduped.length > 0 ? deduped : undefined;
 }
 
 export default function App() {
@@ -534,6 +552,7 @@ export default function App() {
             stickies: [],
             pageStrokes: [],
             paperType: nb.defaultPaper,
+            webSources: mergeWebSources(undefined, action.sources),
           };
           return {
             ...nb,
@@ -562,6 +581,7 @@ export default function App() {
                 checklistTitle:
                   p.checklist.length === 0 ? action.title : p.checklistTitle || action.title,
                 checklist: [...p.checklist, ...newItems],
+                webSources: mergeWebSources(p.webSources, action.sources),
                 updatedAtLabel: "Aujourd'hui",
               };
             }
@@ -582,6 +602,7 @@ export default function App() {
               documentHtml: p.documentHtml
                 ? `${p.documentHtml}${nextHtmlBlock}`
                 : undefined,
+              webSources: mergeWebSources(p.webSources, action.sources),
               updatedAtLabel: "Aujourd'hui",
             };
           }),
@@ -752,7 +773,8 @@ export default function App() {
 
   const handleQuickAppendVoiceNote = (
     notebookId: string,
-    rawContent: string
+    rawContent: string,
+    sources?: WebSourceLink[]
   ): { notebookTitle: string; pageId: string } | null => {
     const clean = rawContent.trim();
     if (!clean) return null;
@@ -792,6 +814,7 @@ export default function App() {
       stickies: [],
       pageStrokes: [],
       paperType: target.defaultPaper,
+      webSources: mergeWebSources(undefined, sources),
     };
 
     updateStateWithNotebooks((notebooks) =>

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Notebook } from '../types';
+import { Notebook, WebSourceLink } from '../types';
 import { htmlToPlainText } from './storage';
 import {
   getSpeechRecognitionCtor,
@@ -15,6 +15,7 @@ export interface ShelfVoiceAssistantResult {
   carnet_id: string | null;
   contenu_note: string;
   reponse_vocale: string;
+  sources?: WebSourceLink[];
 }
 
 function buildRichShelfCatalog(notebooks: Notebook[]) {
@@ -76,6 +77,22 @@ export async function requestShelfVoiceAssistantTurn(
     throw new Error('Réponse incomplète reçue depuis Gemini.');
   }
 
+  const sources: WebSourceLink[] = Array.isArray(data.sources)
+    ? data.sources
+        .filter(
+          (s): s is WebSourceLink =>
+            Boolean(s) &&
+            typeof s === 'object' &&
+            typeof s.uri === 'string' &&
+            (s.uri.startsWith('https://') || s.uri.startsWith('http://'))
+        )
+        .map((s) => ({
+          title: typeof s.title === 'string' ? s.title.trim() : '',
+          uri: s.uri.trim(),
+        }))
+        .slice(0, 4)
+    : [];
+
   return {
     action: data.action === 'repondre_question' ? 'repondre_question' : 'ajouter_note',
     carnet_id: typeof data.carnet_id === 'string' && data.carnet_id.trim()
@@ -83,6 +100,7 @@ export async function requestShelfVoiceAssistantTurn(
       : null,
     contenu_note: typeof data.contenu_note === 'string' ? data.contenu_note.trim() : '',
     reponse_vocale: data.reponse_vocale.trim(),
+    sources,
   };
 }
 

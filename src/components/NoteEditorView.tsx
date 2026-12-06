@@ -43,6 +43,7 @@ import {
   useConversationalVoiceWriter,
 } from '../utils/voiceConversation';
 import { ConversationalVoiceBanner } from './ConversationalVoiceBanner';
+import { WebSourcesFooter } from './WebSourcesFooter';
 import {
   APP_BG_PRESETS,
   loadAppBackground,
@@ -310,7 +311,7 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
       personalityId: notebook.personalityId,
       customInstruction: notebook.customInstruction,
     }),
-    onApplyUpdatedText: (updatedText) => {
+    onApplyUpdatedText: (updatedText, sources) => {
       const targetPage = pageRef.current;
       const html = plainTextToEditableHtml(updatedText);
       setUndoStack((prev) => [...prev.slice(-39), targetPage]);
@@ -318,10 +319,22 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
       if (editorRef.current) {
         editorRef.current.innerHTML = html;
       }
+      const nextSources =
+        sources && sources.length > 0
+          ? Array.from(
+              new Map(
+                [...(targetPage.webSources || []), ...sources].map((s) => [
+                  s.uri,
+                  s,
+                ])
+              ).values()
+            ).slice(0, 6)
+          : targetPage.webSources;
       onUpdatePage({
         ...targetPage,
         body: updatedText,
         bodyHtml: html,
+        webSources: nextSources,
       });
     },
     onBeforeStart: () => {
@@ -2097,6 +2110,8 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
               </div>
             </figure>
           )}
+
+          <WebSourcesFooter sources={page.webSources} className="relative z-30 mt-2 mb-1" />
 
           {/* Bottom Sheet Resize Bar (Compact Icon Controls) */}
           <div

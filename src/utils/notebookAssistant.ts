@@ -2,6 +2,7 @@ import {
   Notebook,
   NotebookDetectedTheme,
   NotebookPersonalityId,
+  WebSourceLink,
 } from '../types';
 
 export interface NotebookPersonalityMeta {
@@ -96,6 +97,7 @@ export interface NotebookAssistantAction {
   description: string;
   items: string[];
   content: string;
+  sources?: WebSourceLink[];
 }
 
 export interface NotebookAssistantAnalysis {
@@ -103,6 +105,7 @@ export interface NotebookAssistantAnalysis {
   moodOrTone: string;
   detectedThemes: NotebookDetectedTheme[];
   contextualActions: NotebookAssistantAction[];
+  sources?: WebSourceLink[];
 }
 
 export interface QuickActionShortcut {
@@ -116,6 +119,7 @@ export interface QuickActionShortcut {
 export interface NotebookQuickActionResponse {
   title: string;
   answer: string;
+  sources?: WebSourceLink[];
 }
 
 const QUICK_ACTIONS_BY_ROLE: Record<
@@ -468,6 +472,7 @@ export async function requestNotebookQuickAction(
   const data = (await response.json().catch(() => ({}))) as {
     title?: string;
     answer?: string;
+    sources?: WebSourceLink[];
     error?: string;
   };
 
@@ -481,8 +486,21 @@ export async function requestNotebookQuickAction(
     throw new Error("Réponse vide reçue de l'assistant du carnet.");
   }
 
+  const validSources = Array.isArray(data.sources)
+    ? data.sources
+        .filter(
+          (s): s is WebSourceLink =>
+            Boolean(s) &&
+            typeof s === 'object' &&
+            typeof s.uri === 'string' &&
+            (s.uri.startsWith('https://') || s.uri.startsWith('http://'))
+        )
+        .slice(0, 4)
+    : [];
+
   return {
     title: data.title?.trim() || shortcut.label,
     answer: data.answer.trim(),
+    sources: validSources,
   };
 }

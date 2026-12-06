@@ -3,7 +3,12 @@ import express from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+import {
+  GenerateContentResponse,
+  GoogleGenAI,
+  ThinkingLevel,
+  Type,
+} from '@google/genai';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -108,6 +113,58 @@ async function generateWithRetry<T>(fn: () => Promise<T>): Promise<T> {
     }
   }
   throw lastErr;
+}
+
+interface WebSourceOutput {
+  title: string;
+  uri: string;
+}
+
+function extractGroundingSources(
+  response: GenerateContentResponse
+): WebSourceOutput[] {
+  const chunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks;
+  if (!Array.isArray(chunks) || chunks.length === 0) return [];
+
+  const seen = new Set<string>();
+  const sources: WebSourceOutput[] = [];
+
+  for (const chunk of chunks) {
+    const uri =
+      typeof chunk?.web?.uri === 'string' ? chunk.web.uri.trim() : '';
+    if (!uri || (!uri.startsWith('https://') && !uri.startsWith('http://'))) {
+      continue;
+    }
+    if (seen.has(uri)) continue;
+    seen.add(uri);
+
+    let title =
+      typeof chunk?.web?.title === 'string' ? chunk.web.title.trim() : '';
+    if (!title) {
+      try {
+        title = new URL(uri).hostname.replace(/^www\./, '');
+      } catch {
+        title = 'Source web';
+      }
+    }
+
+    sources.push({
+      title: title.slice(0, 120),
+      uri,
+    });
+    if (sources.length >= 4) break;
+  }
+
+  return sources;
+}
+
+function parseSafeJsonObject(raw?: string): Record<string, unknown> {
+  const text = (raw ?? '{}').trim();
+  const unwrapped = text
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  return JSON.parse(unwrapped || '{}') as Record<string, unknown>;
 }
 
 async function startServer() {
@@ -535,8 +592,10 @@ async function startServer() {
           contents: promptText,
           config: {
             thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+            tools: [{ googleSearch: {} }],
             systemInstruction: [
               "Tu es la mémoire et l'assistant dédié d'un carnet personnel dans Carnetier.",
+              'Tu disposes aussi de Google Search pour compléter avec des informations fiables si la demande de l’utilisateur porte sur des connaissances externes, recettes ou références web.',
               'Réponds uniquement en français clair, chaleureux et concret.',
               'Analyse toutes les pages fournies puis retourne STRICTEMENT un objet JSON avec :',
               '- memorySummary : résumé synthétique de ce que contient le carnet (2 à 4 phrases).',
@@ -591,10 +650,8 @@ async function startServer() {
         })
       );
 
-      const parsed = JSON.parse((response.text ?? '{}').trim()) as Record<
-        string,
-        unknown
-      >;
+      const sources = extractGroundingSources(response);
+      const parsed = parseSafeJsonObject(response.text);
       const memorySummary =
         typeof parsed.memorySummary === 'string' && parsed.memorySummary.trim()
           ? parsed.memorySummary.trim()
@@ -673,6 +730,7 @@ async function startServer() {
           moodOrTone,
           detectedThemes,
           contextualActions,
+          sources,
         },
       });
     } catch (err: unknown) {
@@ -765,8 +823,10 @@ async function startServer() {
           contents: promptText,
           config: {
             thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+            tools: [{ googleSearch: {} }],
             systemInstruction: [
               "Tu es l'assistant intégré à Carnetier.",
+              'Tu disposes de Google Search pour vérifier ou enrichir ta réponse si cela apporte une information utile (recette, démarche, définition).',
               "Réponds en français clair, directement exploitable pour être inséré sur une page de carnet ou ouvert dans un traitement de texte (sans balises HTML ni introduction superflue du type 'Voici votre résultat :').",
               'Structure ta réponse proprement avec des titres courts, des puces (-) ou des paragraphes aérés selon le besoin.',
               "Appuie-toi fidèlement sur le contenu du carnet fourni (et signale poliment si le carnet est trop vide pour une donnée précise).",
@@ -781,7 +841,8 @@ async function startServer() {
         return;
       }
 
-      res.json({ title: actionLabel, answer });
+      const sources = extractGroundingSources(response);
+      res.json({ title: actionLabel, answer, sources });
     } catch (err: unknown) {
       const status =
         typeof err === 'object' && err !== null && 'status' in err
@@ -1341,11 +1402,13 @@ async function startServer() {
           contents: promptText,
           config: {
             thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+            tools: [{ googleSearch: {} }],
             systemInstruction: [
               'Tu es un co-auteur vocal bienveillant dans Carnetier (mode Rédaction vocale conversationnelle mains libres).',
-              "L'utilisateur te parle à voix haute pour dicter des idées en vrac ou demander de modifier, corriger, compléter ou réorganiser la note ou le courrier en cours.",
+              "L'utilisateur te parle à voix haute pour dicter des idées en vrac, poser une question, ou demander de modifier, corriger, compléter ou réorganiser la note ou le courrier en cours.",
+              'IMPORTANT : Tu as désormais accès à Google Search en direct. Si l’utilisateur demande une recette, une définition, une information pratique, des idées ou des faits vérifiés sur internet, utilise Google Search puis rédige-les proprement directement dans la note.',
               'Retourne STRICTEMENT un objet JSON en français avec exactement deux champs :',
-              '1. "texte_mis_a_jour" : le texte COMPLET mis au propre et mis à jour de la page selon ce que vient de dire l’utilisateur. Conserve les éléments existants pertinents sauf si l’utilisateur demande de modifier, supprimer ou réécrire. Écris en texte propre bien structuré (paragraphes aérés, puces simples "-" si utile), sans balises HTML ni dièses/astérisques Markdown.',
+              '1. "texte_mis_a_jour" : le texte COMPLET mis au propre et mis à jour de la page selon ce que vient de dire l’utilisateur (y compris les informations recherchées sur le web le cas échéant). Conserve les éléments existants pertinents sauf si l’utilisateur demande de modifier, supprimer ou réécrire. Écris en texte propre bien structuré (paragraphes aérés, puces simples "-" si utile), sans balises HTML ni dièses/astérisques Markdown.',
               '2. "reponse_vocale" : une réponse orale très courte, chaleureuse et naturelle (1 à 2 phrases maximum, sans aucun symbole Markdown), destinée à être lue à voix haute pour confirmer la modification effectuée et proposer une suite fluide.',
             ].join('\n'),
             responseMimeType: 'application/json',
@@ -1361,10 +1424,8 @@ async function startServer() {
         })
       );
 
-      const parsed = JSON.parse((response.text ?? '{}').trim()) as Record<
-        string,
-        unknown
-      >;
+      const sources = extractGroundingSources(response);
+      const parsed = parseSafeJsonObject(response.text);
       const updatedText =
         typeof parsed.texte_mis_a_jour === 'string' &&
         parsed.texte_mis_a_jour.trim()
@@ -1380,6 +1441,7 @@ async function startServer() {
       res.json({
         texte_mis_a_jour: updatedText,
         reponse_vocale: voiceReply,
+        sources,
       });
     } catch (err: unknown) {
       const status =
@@ -1484,13 +1546,15 @@ async function startServer() {
           contents: promptText,
           config: {
             thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+            tools: [{ googleSearch: {} }],
             systemInstruction: [
               "Tu es l'assistant vocal mains libres de Carnetier sur l'écran principal des étagères.",
-              "L'utilisateur peut : (1) dicter une note rapide ou démarrer un texte à ranger dans un carnet ou sur un Post-it, OU (2) poser une question sur ses carnets et leur contenu.",
+              "L'utilisateur peut : (1) dicter une note rapide ou démarrer un texte à ranger dans un carnet ou sur un Post-it, (2) demander de chercher des idées, recettes, définitions ou informations en direct sur internet puis les noter proprement dans un carnet ou un Post-it, OU (3) poser une question sur ses carnets ou sur l'actualité/le web.",
+              'IMPORTANT : Tu as désormais accès à Google Search en direct. Utilise Google Search dès que la demande nécessite une recherche sur Internet (ex : trouver une recette, une définition, des horaires, des idées, des faits), puis rédige le résultat proprement dans le carnet ou le Post-it demandé.',
               'Retourne STRICTEMENT un objet JSON en français avec exactement ces 4 champs :',
-              '- "action" : "ajouter_note" si l’utilisateur dicte une note, une idée, une recette, une tâche, un mémo ou demande d’écrire/noter quelque chose ; "repondre_question" si l’utilisateur pose une question ou demande une information sur ses carnets.',
+              '- "action" : "ajouter_note" si l’utilisateur dicte une note, une idée, une recette, une tâche, un mémo ou demande de chercher et noter/écrire quelque chose dans un carnet ou Post-it ; "repondre_question" si l’utilisateur pose simplement une question sur ses carnets ou sur le web sans demander de l’enregistrer.',
               '- "carnet_id" : pour "ajouter_note", l’ID exact du carnet le plus pertinent parmi la liste fournie, OU null (ou chaîne vide "") s’il n’y a aucun carnet pertinent ou s’il vaut mieux créer un Post-it en vrac sur l’espace de travail. Pour "repondre_question", mets l’ID du carnet principal concerné si applicable, sinon "".',
-              '- "contenu_note" : pour "ajouter_note", le texte propre, corrigé et bien structuré (sans balises HTML ni Markdown complexe) prêt à être ajouté dans le carnet ou sur le Post-it. Pour "repondre_question", mets "".',
+              '- "contenu_note" : pour "ajouter_note", le texte complet, propre, structuré et directement utilisable (sans balises HTML ni Markdown complexe) prêt à être ajouté dans le carnet ou sur le Post-it. Pour "repondre_question", mets "".',
               '- "reponse_vocale" : une réponse orale courte, chaleureuse et naturelle (1 à 2 phrases maximum, sans symboles Markdown), lue à voix haute pour confirmer dans quel carnet (ou Post-it) la note a été ajoutée, ou pour répondre directement à la question, en proposant de continuer.',
             ].join('\n'),
             responseMimeType: 'application/json',
@@ -1522,10 +1586,8 @@ async function startServer() {
         })
       );
 
-      const parsed = JSON.parse((response.text ?? '{}').trim()) as Record<
-        string,
-        unknown
-      >;
+      const sources = extractGroundingSources(response);
+      const parsed = parseSafeJsonObject(response.text);
 
       const action: 'ajouter_note' | 'repondre_question' =
         parsed.action === 'repondre_question'
@@ -1551,7 +1613,7 @@ async function startServer() {
 
       const fallbackReply =
         action === 'repondre_question'
-          ? "Voici ce que j'ai trouvé dans vos carnets. Souhaitez-vous autre chose ?"
+          ? "Voici ce que j'ai trouvé. Souhaitez-vous autre chose ?"
           : resolvedCarnetId
             ? `C'est noté dans votre carnet. Souhaitez-vous ajouter autre chose ?`
             : `J'ai créé un Post-it sur votre espace de travail. Souhaitez-vous ajouter autre chose ?`;
@@ -1567,6 +1629,7 @@ async function startServer() {
         carnet_id: resolvedCarnetId,
         contenu_note: noteContent,
         reponse_vocale: voiceReply,
+        sources,
       });
     } catch (err: unknown) {
       const status =
