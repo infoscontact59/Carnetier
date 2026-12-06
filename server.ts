@@ -322,6 +322,7 @@ async function startServer() {
   const ALLOWED_PERSONALITIES = new Set([
     'classic',
     'cooking',
+    'admin',
     'journal',
     'project',
     'writing',
@@ -335,6 +336,151 @@ async function startServer() {
     '#6B3A4E',
     '#00616B',
   ];
+
+  const roleInstructionsMap: Record<string, string> = {
+    classic:
+      "Rôle : Carnet Classique. Résume fidèlement la mémoire du carnet, identifie les grands thèmes et propose des fiches de synthèse ou listes utiles.",
+    cooking:
+      "Rôle : Cuisine & Recettes. Repère toutes les recettes et ingrédients présents. Propose en priorité une action de type 'checklist' contenant la liste de courses consolidée, ainsi que des idées de menus ou variantes ('new_page').",
+    admin:
+      "Rôle : Administratif & Courriers. Analyse les démarches, contrats, conditions, dates limites et références de dossiers. Adopte un ton rigoureux, structuré et formel lorsque tu rédiges des courriers ou synthétises des échéances.",
+    journal:
+      "Rôle : Journal Intime. Détecte l'humeur globale et l'évolution émotionnelle dans 'moodOrTone'. Souligne les moments marquants avec tact et bienveillance, et propose des questions d'introspection ou une page bilan ('new_page' / 'note_block').",
+    project:
+      "Rôle : Projet / Travail. Synthétise toutes les tâches en cours et à faire (cases non cochées et tâches implicites) dans une action 'checklist' priorisée, repère les jalons ou blocages dans 'moodOrTone', et propose un plan d'action ('new_page').",
+    writing:
+      "Rôle : Écriture & Roman. Analyse les personnages, lieux, intrigues et ton littéraire. Signale les pistes narratives ou points de vigilance de cohérence dans 'moodOrTone', et propose des fiches personnages ou idées de scènes ('new_page').",
+    custom:
+      "Rôle : Assistant sur mesure. Suis en priorité absolue l'instruction personnalisée de l'utilisateur pour analyser ce carnet et proposer des actions adaptées.",
+  };
+
+  function buildNotebookContextSummary(nbObj: Record<string, unknown>): {
+    nbTitle: string;
+    nbCategory: string;
+    personalityId: string;
+    customInstruction: string;
+    pageCount: number;
+    contentSummary: string;
+  } {
+    const nbTitle =
+      typeof nbObj.title === 'string' ? nbObj.title.trim().slice(0, 160) : 'Carnet';
+    const nbCategory =
+      typeof nbObj.category === 'string'
+        ? nbObj.category.trim().slice(0, 100)
+        : '';
+    const rawPersonality =
+      typeof nbObj.personalityId === 'string' ? nbObj.personalityId.trim() : '';
+    const personalityId = ALLOWED_PERSONALITIES.has(rawPersonality)
+      ? rawPersonality
+      : 'classic';
+    const customInstruction =
+      typeof nbObj.customInstruction === 'string'
+        ? nbObj.customInstruction.trim().slice(0, 800)
+        : '';
+
+    const rawPages: unknown[] = Array.isArray(nbObj.pages)
+      ? (nbObj.pages as unknown[]).slice(0, 40)
+      : [];
+    const pagesSummary = rawPages
+      .map((p: unknown, idx: number) => {
+        if (!p || typeof p !== 'object') return '';
+        const pageObj = p as Record<string, unknown>;
+        const num =
+          typeof pageObj.pageNumber === 'number' ? pageObj.pageNumber : idx + 1;
+        const pTitle =
+          typeof pageObj.title === 'string'
+            ? pageObj.title.trim().slice(0, 160)
+            : `Page ${num}`;
+        const pDate =
+          typeof pageObj.timestampLabel === 'string'
+            ? pageObj.timestampLabel.trim().slice(0, 80)
+            : '';
+        const tags = Array.isArray(pageObj.tags)
+          ? pageObj.tags
+              .filter((t): t is string => typeof t === 'string')
+              .slice(0, 8)
+              .join(', ')
+          : '';
+        const body =
+          typeof pageObj.body === 'string'
+            ? pageObj.body.trim().slice(0, 2200)
+            : '';
+        const checklist = Array.isArray(pageObj.checklist)
+          ? (pageObj.checklist as unknown[])
+              .slice(0, 25)
+              .map((c: unknown) => {
+                if (!c || typeof c !== 'object') return '';
+                const cObj = c as Record<string, unknown>;
+                const txt =
+                  typeof cObj.text === 'string' ? cObj.text.trim().slice(0, 200) : '';
+                if (!txt) return '';
+                return `${cObj.checked ? '[x]' : '[ ]'} ${txt}`;
+              })
+              .filter(Boolean)
+              .join(' ; ')
+          : '';
+        const stickies = Array.isArray(pageObj.stickies)
+          ? (pageObj.stickies as unknown[])
+              .slice(0, 15)
+              .map((st: unknown) => {
+                if (!st || typeof st !== 'object') return '';
+                const stObj = st as Record<string, unknown>;
+                const stTitle =
+                  typeof stObj.title === 'string' ? stObj.title.trim().slice(0, 100) : '';
+                const stBody =
+                  typeof stObj.body === 'string' ? stObj.body.trim().slice(0, 300) : '';
+                return [stTitle, stBody].filter(Boolean).join(': ');
+              })
+              .filter(Boolean)
+              .join(' | ')
+          : '';
+
+        return [
+          `=== Page ${num} : ${pTitle} ${pDate ? `(${pDate})` : ''} ===`,
+          tags ? `Mots-clés : ${tags}` : '',
+          body ? `Texte :\n${body}` : '(page sans texte libre)',
+          checklist ? `Liste à cocher : ${checklist}` : '',
+          stickies ? `Post-its : ${stickies}` : '',
+        ]
+          .filter(Boolean)
+          .join('\n');
+      })
+      .filter(Boolean)
+      .join('\n\n')
+      .slice(0, 26000);
+
+    const rawImportedDocs: unknown[] = Array.isArray(nbObj.importedDocuments)
+      ? (nbObj.importedDocuments as unknown[]).slice(0, 10)
+      : [];
+    const importedDocsSummary = rawImportedDocs
+      .map((d: unknown) => {
+        if (!d || typeof d !== 'object') return '';
+        const dObj = d as Record<string, unknown>;
+        const name =
+          typeof dObj.name === 'string' ? dObj.name.trim().slice(0, 160) : '';
+        const text =
+          typeof dObj.extractedText === 'string'
+            ? dObj.extractedText.trim().slice(0, 4000)
+            : '';
+        return name && text ? `=== Document importé : ${name} ===\n${text}` : '';
+      })
+      .filter(Boolean)
+      .join('\n\n')
+      .slice(0, 10000);
+
+    const contentSummary = [pagesSummary, importedDocsSummary]
+      .filter(Boolean)
+      .join('\n\n');
+
+    return {
+      nbTitle,
+      nbCategory,
+      personalityId,
+      customInstruction,
+      pageCount: rawPages.length,
+      contentSummary,
+    };
+  }
 
   app.post('/api/notebook-assistant', async (req, res) => {
     try {
@@ -353,110 +499,18 @@ async function startServer() {
         return;
       }
 
-      const nbObj = rawNb as Record<string, unknown>;
-      const nbTitle =
-        typeof nbObj.title === 'string' ? nbObj.title.trim().slice(0, 160) : 'Carnet';
-      const nbCategory =
-        typeof nbObj.category === 'string'
-          ? nbObj.category.trim().slice(0, 100)
-          : '';
-      const rawPersonality =
-        typeof nbObj.personalityId === 'string' ? nbObj.personalityId.trim() : '';
-      const personalityId = ALLOWED_PERSONALITIES.has(rawPersonality)
-        ? rawPersonality
-        : 'classic';
-      const customInstruction =
-        typeof nbObj.customInstruction === 'string'
-          ? nbObj.customInstruction.trim().slice(0, 800)
-          : '';
+      const {
+        nbTitle,
+        nbCategory,
+        personalityId,
+        customInstruction,
+        pageCount,
+        contentSummary,
+      } = buildNotebookContextSummary(rawNb as Record<string, unknown>);
       const userQuestion =
         typeof req.body?.userQuestion === 'string'
           ? req.body.userQuestion.trim().slice(0, 500)
           : '';
-
-      const rawPages = Array.isArray(nbObj.pages) ? nbObj.pages.slice(0, 40) : [];
-      const pagesSummary = rawPages
-        .map((p, idx) => {
-          if (!p || typeof p !== 'object') return '';
-          const pageObj = p as Record<string, unknown>;
-          const num =
-            typeof pageObj.pageNumber === 'number' ? pageObj.pageNumber : idx + 1;
-          const pTitle =
-            typeof pageObj.title === 'string'
-              ? pageObj.title.trim().slice(0, 160)
-              : `Page ${num}`;
-          const pDate =
-            typeof pageObj.timestampLabel === 'string'
-              ? pageObj.timestampLabel.trim().slice(0, 80)
-              : '';
-          const tags = Array.isArray(pageObj.tags)
-            ? pageObj.tags
-                .filter((t): t is string => typeof t === 'string')
-                .slice(0, 8)
-                .join(', ')
-            : '';
-          const body =
-            typeof pageObj.body === 'string'
-              ? pageObj.body.trim().slice(0, 2200)
-              : '';
-          const checklist = Array.isArray(pageObj.checklist)
-            ? pageObj.checklist
-                .slice(0, 25)
-                .map((c) => {
-                  if (!c || typeof c !== 'object') return '';
-                  const cObj = c as Record<string, unknown>;
-                  const txt =
-                    typeof cObj.text === 'string' ? cObj.text.trim().slice(0, 200) : '';
-                  if (!txt) return '';
-                  return `${cObj.checked ? '[x]' : '[ ]'} ${txt}`;
-                })
-                .filter(Boolean)
-                .join(' ; ')
-            : '';
-          const stickies = Array.isArray(pageObj.stickies)
-            ? pageObj.stickies
-                .slice(0, 15)
-                .map((st) => {
-                  if (!st || typeof st !== 'object') return '';
-                  const stObj = st as Record<string, unknown>;
-                  const stTitle =
-                    typeof stObj.title === 'string' ? stObj.title.trim().slice(0, 100) : '';
-                  const stBody =
-                    typeof stObj.body === 'string' ? stObj.body.trim().slice(0, 300) : '';
-                  return [stTitle, stBody].filter(Boolean).join(': ');
-                })
-                .filter(Boolean)
-                .join(' | ')
-            : '';
-
-          return [
-            `=== Page ${num} : ${pTitle} ${pDate ? `(${pDate})` : ''} ===`,
-            tags ? `Mots-clés : ${tags}` : '',
-            body ? `Texte :\n${body}` : '(page sans texte libre)',
-            checklist ? `Liste à cocher : ${checklist}` : '',
-            stickies ? `Post-its : ${stickies}` : '',
-          ]
-            .filter(Boolean)
-            .join('\n');
-        })
-        .filter(Boolean)
-        .join('\n\n')
-        .slice(0, 28000);
-
-      const roleInstructionsMap: Record<string, string> = {
-        classic:
-          "Rôle : Carnet Classique. Résume fidèlement la mémoire du carnet, identifie les grands thèmes et propose des fiches de synthèse ou listes utiles.",
-        cooking:
-          "Rôle : Cuisine & Recettes. Repère toutes les recettes et ingrédients présents. Propose en priorité une action de type 'checklist' contenant la liste de courses consolidée, ainsi que des idées de menus ou variantes ('new_page').",
-        journal:
-          "Rôle : Journal Intime. Détecte l'humeur globale et l'évolution émotionnelle dans 'moodOrTone'. Souligne les moments marquants avec tact et bienveillance, et propose des questions d'introspection ou une page bilan ('new_page' / 'note_block').",
-        project:
-          "Rôle : Projet / Travail. Synthétise toutes les tâches en cours et à faire (cases non cochées et tâches implicites) dans une action 'checklist' priorisée, repère les jalons ou blocages dans 'moodOrTone', et propose un plan d'action ('new_page').",
-        writing:
-          "Rôle : Écriture & Roman. Analyse les personnages, lieux, intrigues et ton littéraire. Signale les pistes narratives ou points de vigilance de cohérence dans 'moodOrTone', et propose des fiches personnages ou idées de scènes ('new_page').",
-        custom:
-          "Rôle : Assistant sur mesure. Suis en priorité absolue l'instruction personnalisée de l'utilisateur pour analyser ce carnet et proposer des actions adaptées.",
-      };
 
       const promptText = [
         `Carnet : "${nbTitle}" (Étagère : "${nbCategory || 'Général'}")`,
@@ -468,8 +522,8 @@ async function startServer() {
           ? `Demande spécifique actuelle de l'utilisateur : "${userQuestion}"`
           : '',
         '',
-        'Contenu complet des pages du carnet :',
-        pagesSummary || '(Ce carnet est encore presque vide.)',
+        'Contenu complet des pages et documents du carnet :',
+        contentSummary || '(Ce carnet est encore presque vide.)',
       ]
         .filter(Boolean)
         .join('\n');
@@ -544,7 +598,7 @@ async function startServer() {
       const memorySummary =
         typeof parsed.memorySummary === 'string' && parsed.memorySummary.trim()
           ? parsed.memorySummary.trim()
-          : `Carnet « ${nbTitle} » analysé (${rawPages.length} pages).`;
+          : `Carnet « ${nbTitle} » analysé (${pageCount} pages).`;
       const moodOrTone =
         typeof parsed.moodOrTone === 'string' ? parsed.moodOrTone.trim() : '';
 
@@ -645,6 +699,113 @@ async function startServer() {
       }
       res.status(500).json({
         error: `Impossible d'analyser ce carnet pour le moment : ${message}`,
+      });
+    }
+  });
+
+  app.post('/api/notebook-quick-action', async (req, res) => {
+    try {
+      const apiKey = process.env.GEMINI_API_KEY?.trim();
+      if (!apiKey) {
+        res.status(503).json({
+          error:
+            "Clé API Gemini manquante dans les secrets du serveur (Settings > Secrets).",
+        });
+        return;
+      }
+
+      const rawNb = req.body?.notebook;
+      if (!rawNb || typeof rawNb !== 'object') {
+        res.status(400).json({ error: 'Données du carnet invalides.' });
+        return;
+      }
+
+      const actionLabel =
+        typeof req.body?.actionLabel === 'string'
+          ? req.body.actionLabel.trim().slice(0, 120)
+          : '';
+      const instruction =
+        typeof req.body?.instruction === 'string'
+          ? req.body.instruction.trim().slice(0, 1000)
+          : '';
+
+      if (!actionLabel || !instruction) {
+        res.status(400).json({ error: 'Action rapide invalide.' });
+        return;
+      }
+
+      const {
+        nbTitle,
+        nbCategory,
+        personalityId,
+        customInstruction,
+        contentSummary,
+      } = buildNotebookContextSummary(rawNb as Record<string, unknown>);
+
+      const promptText = [
+        `Carnet : "${nbTitle}" (Étagère : "${nbCategory || 'Général'}")`,
+        roleInstructionsMap[personalityId],
+        customInstruction
+          ? `Instruction personnalisée de l'utilisateur : "${customInstruction}"`
+          : '',
+        '',
+        `ACTION RAPIDE DEMANDÉE : ${actionLabel}`,
+        `CONSIGNE : ${instruction}`,
+        '',
+        'CONTENU DU CARNET :',
+        contentSummary || '(Ce carnet ne contient pas encore de texte.)',
+      ]
+        .filter(Boolean)
+        .join('\n');
+
+      const ai = createGeminiClient();
+      const response = await generateWithRetry(() =>
+        ai.models.generateContent({
+          model: 'gemini-4-hydrogen',
+          contents: promptText,
+          config: {
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+            systemInstruction: [
+              "Tu es l'assistant intégré à Carnetier.",
+              "Réponds en français clair, directement exploitable pour être inséré sur une page de carnet ou ouvert dans un traitement de texte (sans balises HTML ni introduction superflue du type 'Voici votre résultat :').",
+              'Structure ta réponse proprement avec des titres courts, des puces (-) ou des paragraphes aérés selon le besoin.',
+              "Appuie-toi fidèlement sur le contenu du carnet fourni (et signale poliment si le carnet est trop vide pour une donnée précise).",
+            ].join('\n'),
+          },
+        })
+      );
+
+      const answer = (response.text ?? '').trim();
+      if (!answer) {
+        res.status(502).json({ error: 'Aucune réponse reçue de Gemini.' });
+        return;
+      }
+
+      res.json({ title: actionLabel, answer });
+    } catch (err: unknown) {
+      const status =
+        typeof err === 'object' && err !== null && 'status' in err
+          ? Number((err as { status?: number }).status)
+          : 500;
+      const message =
+        err instanceof Error ? err.message : 'Erreur serveur inattendue.';
+
+      if (status === 403 || status === 400 || message.includes('API_KEY_INVALID')) {
+        res.status(status).json({
+          error:
+            "Clé API Gemini invalide ou refusée. Vérifiez la clé dans Settings > Secrets.",
+        });
+        return;
+      }
+      if (status === 429) {
+        res.status(429).json({
+          error:
+            'Limite de requêtes Gemini atteinte. Réessayez dans quelques instants.',
+        });
+        return;
+      }
+      res.status(500).json({
+        error: `Impossible d'exécuter cette action rapide : ${message}`,
       });
     }
   });

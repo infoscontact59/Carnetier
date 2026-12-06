@@ -97,6 +97,7 @@ export function normalizeNotebook(nb: Notebook): Notebook {
   const validPersonalities: NotebookPersonalityId[] = [
     'classic',
     'cooking',
+    'admin',
     'journal',
     'project',
     'writing',

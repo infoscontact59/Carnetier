@@ -9,8 +9,12 @@ import {
   NOTEBOOK_PERSONALITIES,
   NotebookAssistantAction,
   NotebookAssistantAnalysis,
+  NotebookQuickActionResponse,
+  QuickActionShortcut,
   getPersonalityMeta,
+  getQuickActionsForNotebook,
   requestNotebookAnalysis,
+  requestNotebookQuickAction,
 } from '../utils/notebookAssistant';
 
 interface NotebookAssistantPanelProps {
@@ -24,6 +28,7 @@ interface NotebookAssistantPanelProps {
     assistantMemorySummary?: string;
   }) => void;
   onApplyAction: (action: NotebookAssistantAction) => void;
+  onOpenInWordProcessor: (title: string, content: string) => void;
 }
 
 export const NotebookAssistantPanel: React.FC<NotebookAssistantPanelProps> = ({
@@ -32,8 +37,10 @@ export const NotebookAssistantPanel: React.FC<NotebookAssistantPanelProps> = ({
   onClose,
   onUpdateNotebookMeta,
   onApplyAction,
+  onOpenInWordProcessor,
 }) => {
   const personalityMeta = getPersonalityMeta(notebook.personalityId);
+  const quickShortcuts = getQuickActionsForNotebook(notebook);
 
   const [showRoleEditor, setShowRoleEditor] = useState(false);
   const [question, setQuestion] = useState('');
@@ -42,6 +49,15 @@ export const NotebookAssistantPanel: React.FC<NotebookAssistantPanelProps> = ({
   const [analysis, setAnalysis] = useState<NotebookAssistantAnalysis | null>(null);
   const [appliedIds, setAppliedIds] = useState<string[]>([]);
   const autoAnalyzedNotebookIdRef = useRef<string | null>(null);
+
+  // Quick-action shortcut state
+  const [activeQuickId, setActiveQuickId] = useState<string | null>(null);
+  const [isQuickLoading, setIsQuickLoading] = useState(false);
+  const [quickError, setQuickError] = useState<string | null>(null);
+  const [quickResult, setQuickResult] =
+    useState<NotebookQuickActionResponse | null>(null);
+  const [quickInserted, setQuickInserted] = useState(false);
+  const [quickCopied, setQuickCopied] = useState(false);
 
   const runAnalysis = async (customQuery?: string) => {
     if (isLoading) return;
@@ -69,6 +85,29 @@ export const NotebookAssistantPanel: React.FC<NotebookAssistantPanelProps> = ({
     }
   };
 
+  const handleTriggerQuickAction = async (shortcut: QuickActionShortcut) => {
+    if (isQuickLoading) return;
+    setActiveQuickId(shortcut.id);
+    setQuickError(null);
+    setQuickResult(null);
+    setQuickInserted(false);
+    setQuickCopied(false);
+    setIsQuickLoading(true);
+
+    try {
+      const result = await requestNotebookQuickAction(notebook, shortcut);
+      setQuickResult(result);
+    } catch (err) {
+      setQuickError(
+        err instanceof Error
+          ? err.message
+          : "Impossible d'exécuter ce raccourci pour le moment."
+      );
+    } finally {
+      setIsQuickLoading(false);
+    }
+  };
+
   useEffect(() => {
     if (!isOpen) return;
     if (autoAnalyzedNotebookIdRef.current !== notebook.id && !analysis) {
@@ -81,6 +120,10 @@ export const NotebookAssistantPanel: React.FC<NotebookAssistantPanelProps> = ({
     setAnalysis(null);
     setAppliedIds([]);
     setErrorMsg(null);
+    setActiveQuickId(null);
+    setQuickError(null);
+    setQuickResult(null);
+    setQuickInserted(false);
     autoAnalyzedNotebookIdRef.current = null;
   }, [notebook.id]);
 
@@ -92,6 +135,38 @@ export const NotebookAssistantPanel: React.FC<NotebookAssistantPanelProps> = ({
   const handleApply = (action: NotebookAssistantAction) => {
     onApplyAction(action);
     setAppliedIds((prev) => (prev.includes(action.id) ? prev : [...prev, action.id]));
+  };
+
+  const handleInsertQuickResult = () => {
+    if (!quickResult) return;
+    onApplyAction({
+      id: `quick-${Date.now()}`,
+      kind: 'note_block',
+      title: quickResult.title,
+      description: '',
+      items: [],
+      content: quickResult.answer,
+    });
+    setQuickInserted(true);
+  };
+
+  const handleOpenQuickResultInWordProcessor = () => {
+    if (!quickResult) return;
+    onOpenInWordProcessor(quickResult.title, quickResult.answer);
+    onClose();
+  };
+
+  const handleCopyQuickResult = async () => {
+    if (!quickResult || !navigator.clipboard) return;
+    try {
+      await navigator.clipboard.writeText(
+        `${quickResult.title}\n\n${quickResult.answer}`
+      );
+      setQuickCopied(true);
+      setTimeout(() => setQuickCopied(false), 1800);
+    } catch {
+      // Ignore clipboard failures gracefully
+    }
   };
 
   return (
@@ -169,6 +244,160 @@ export const NotebookAssistantPanel: React.FC<NotebookAssistantPanelProps> = ({
 
             {/* Body */}
             <div className="flex-1 overflow-y-auto p-4 flex flex-col gap-4">
+              {/* Top Quick Action Shortcut Pills (Adapt to notebook role & content) */}
+              <section
+                aria-label="Actions rapides suggérées"
+                className="rounded-xl bg-light-surface-container-low border border-light-outline-variant p-3 flex flex-col gap-2"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-label text-label-sm text-light-on-surface inline-flex items-center gap-1.5">
+                    <span
+                      className="material-symbols-outlined text-[16px]"
+                      style={{ color: personalityMeta.accentHex }}
+                      aria-hidden="true"
+                    >
+                      bolt
+                    </span>
+                    <span>Actions rapides</span>
+                  </span>
+                  <span className="font-mono text-[10px] text-light-on-surface-variant">
+                    1 clic
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap gap-1.5">
+                  {quickShortcuts.map((shortcut) => {
+                    const isThisActive = activeQuickId === shortcut.id;
+                    const isThisLoading = isQuickLoading && isThisActive;
+                    return (
+                      <button
+                        key={shortcut.id}
+                        type="button"
+                        disabled={isQuickLoading}
+                        onClick={() => void handleTriggerQuickAction(shortcut)}
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full font-label text-xs border transition-all disabled:opacity-60 ${
+                          isThisActive
+                            ? 'bg-light-primary text-light-on-primary border-light-primary shadow-xs'
+                            : 'bg-light-surface-container-lowest text-light-on-surface border-light-outline-variant hover:border-light-primary hover:text-light-primary'
+                        }`}
+                      >
+                        <span
+                          className={`material-symbols-outlined text-[15px] shrink-0 ${
+                            isThisLoading ? 'animate-spin' : ''
+                          }`}
+                          aria-hidden="true"
+                        >
+                          {isThisLoading ? 'progress_activity' : shortcut.icon}
+                        </span>
+                        <span>{shortcut.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {isQuickLoading && (
+                  <div className="mt-1 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant p-3 flex items-center gap-2 text-xs text-light-on-surface-variant">
+                    <span className="w-3.5 h-3.5 rounded-full border-2 border-light-primary/30 border-t-light-primary animate-spin shrink-0" />
+                    <span>Gemini prépare votre réponse...</span>
+                  </div>
+                )}
+
+                {quickError && !isQuickLoading && (
+                  <div
+                    role="alert"
+                    className="mt-1 rounded-lg bg-light-error-container text-light-on-error-container px-3 py-2 font-body text-xs flex items-center justify-between gap-2"
+                  >
+                    <span>{quickError}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const found = quickShortcuts.find(
+                          (s) => s.id === activeQuickId
+                        );
+                        if (found) void handleTriggerQuickAction(found);
+                      }}
+                      className="underline font-label text-xs shrink-0"
+                    >
+                      Réessayer
+                    </button>
+                  </div>
+                )}
+
+                {quickResult && !isQuickLoading && (
+                  <article className="mt-1 rounded-lg bg-light-surface-container-lowest border border-light-primary/35 p-3.5 shadow-xs flex flex-col gap-3">
+                    <div className="flex items-start justify-between gap-2 border-b border-light-outline-variant/60 pb-2">
+                      <h3 className="font-headline text-title-md text-light-on-surface">
+                        {quickResult.title}
+                      </h3>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyQuickResult()}
+                          title="Copier le résultat"
+                          aria-label="Copier le résultat"
+                          className="w-7 h-7 rounded-full inline-flex items-center justify-center text-light-on-surface-variant hover:bg-light-surface-container hover:text-light-primary"
+                        >
+                          <span className="material-symbols-outlined text-[15px]">
+                            {quickCopied ? 'check' : 'content_copy'}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setQuickResult(null);
+                            setActiveQuickId(null);
+                          }}
+                          title="Fermer cette réponse"
+                          aria-label="Fermer cette réponse"
+                          className="w-7 h-7 rounded-full inline-flex items-center justify-center text-light-on-surface-variant hover:bg-light-surface-container"
+                        >
+                          <span className="material-symbols-outlined text-[15px]">
+                            close
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="max-h-64 overflow-y-auto pr-1 font-body text-xs sm:text-[13px] text-light-on-surface leading-relaxed whitespace-pre-wrap">
+                      {quickResult.answer}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-light-outline-variant/60">
+                      <button
+                        type="button"
+                        disabled={quickInserted}
+                        onClick={handleInsertQuickResult}
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full font-label text-xs transition-colors ${
+                          quickInserted
+                            ? 'bg-notebook-sage text-white'
+                            : 'bg-light-primary text-light-on-primary hover:bg-light-primary-container'
+                        }`}
+                      >
+                        <span className="material-symbols-outlined text-[15px]">
+                          {quickInserted ? 'check' : 'post_add'}
+                        </span>
+                        <span>
+                          {quickInserted
+                            ? 'Inséré dans le carnet'
+                            : 'Insérer dans le carnet'}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={handleOpenQuickResultInWordProcessor}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-light-surface-container text-light-on-surface border border-light-outline-variant hover:border-light-primary hover:text-light-primary font-label text-xs transition-colors"
+                      >
+                        <span className="material-symbols-outlined text-[15px] text-light-primary">
+                          article
+                        </span>
+                        <span>Ouvrir dans le traitement de texte</span>
+                      </button>
+                    </div>
+                  </article>
+                )}
+              </section>
+
               {/* Collapsible Role & Custom Instruction Editor */}
               {showRoleEditor && (
                 <div className="rounded-xl bg-light-surface-container-low border border-light-outline-variant p-3.5 flex flex-col gap-2.5">

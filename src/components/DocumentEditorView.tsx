@@ -50,6 +50,7 @@ interface DocumentEditorViewProps {
     assistantMemorySummary?: string;
   }) => void;
   onApplyAssistantAction: (action: NotebookAssistantAction) => void;
+  onOpenInWordProcessor: (title: string, content: string) => void;
   onApplyDocumentSynthesis: (payload: {
     synthesis: SynthesisCoverData;
     extractedDocs: ImportedDocumentRecord[];
@@ -92,6 +93,7 @@ export const DocumentEditorView: React.FC<DocumentEditorViewProps> = ({
   onUpdatePage,
   onUpdateNotebookMeta,
   onApplyAssistantAction,
+  onOpenInWordProcessor,
   onApplyDocumentSynthesis,
   onOpenBackupModal,
 }) => {
@@ -1284,6 +1286,10 @@ export const DocumentEditorView: React.FC<DocumentEditorViewProps> = ({
         onApplyAction={(action) => {
           onApplyAssistantAction(action);
           showToast(`Action appliquée : ${action.title}`);
+        }}
+        onOpenInWordProcessor={(title, content) => {
+          onOpenInWordProcessor(title, content);
+          showToast(`Ouvert dans Courrier : ${title}`);
         }}
       />
     </div>

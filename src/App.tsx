@@ -51,6 +51,27 @@ function textToBodyHtml(text: string): string {
     .join('');
 }
 
+function formatAssistantResultAsDocumentHtml(title: string, content: string): string {
+  const esc = (s: string) =>
+    s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const blocks = content
+    .trim()
+    .split(/\n{2,}/)
+    .map((block) => {
+      const lines = block.split('\n').map((l) => l.trim()).filter(Boolean);
+      const isBulletBlock =
+        lines.length > 0 && lines.every((l) => /^[-•*]\s+/.test(l));
+      if (isBulletBlock) {
+        return `<ul>${lines
+          .map((l) => `<li>${esc(l.replace(/^[-•*]\s+/, ''))}</li>`)
+          .join('')}</ul>`;
+      }
+      return `<p>${lines.map(esc).join('<br>')}</p>`;
+    })
+    .join('');
+  return `<h1>${esc(title)}</h1>${blocks}`;
+}
+
 export default function App() {
   const [state, setState] = useState<CarnetierState>(() => loadCarnetierState());
   const [screen, setScreen] = useState<ActiveScreen>('shelf');
@@ -485,7 +506,12 @@ export default function App() {
       notebooks.map((nb) => {
         if (nb.id !== notebookId) return nb;
 
-        if (action.kind === 'new_page') {
+        const targetPage =
+          nb.pages.find((p) => p.id === nb.activePageId) || nb.pages[0];
+        if (
+          action.kind === 'new_page' ||
+          (targetPage?.isSynthesisCoverPage && action.kind !== 'checklist')
+        ) {
           const nextNum =
             nb.pages.reduce((max, p) => Math.max(max, p.pageNumber), 0) + 1;
           const bodyText = action.content.trim() || action.title;
@@ -517,7 +543,7 @@ export default function App() {
           };
         }
 
-        const targetPageId = nb.activePageId || nb.pages[0]?.id;
+        const targetPageId = targetPage?.id;
         return {
           ...nb,
           updatedAtLabel: "Modifié aujourd'hui",
@@ -562,6 +588,55 @@ export default function App() {
         };
       })
     );
+  };
+
+  const handleOpenInWordProcessor = (
+    notebookId: string,
+    title: string,
+    content: string
+  ) => {
+    const cleanTitle = title.trim() || 'Document assistant';
+    const cleanBody = content.trim();
+    if (!cleanBody) return;
+    const nowStamp = Date.now();
+    const dateLabel = formatCurrentDateLabel();
+    const docHtml = formatAssistantResultAsDocumentHtml(cleanTitle, cleanBody);
+    const newPageId = `${notebookId}-doc-ai-${nowStamp}`;
+
+    updateStateWithNotebooks((notebooks) =>
+      notebooks.map((nb) => {
+        if (nb.id !== notebookId) return nb;
+        const nextNum =
+          nb.pages.reduce((max, p) => Math.max(max, p.pageNumber), 0) + 1;
+        const newPage: NotePage = {
+          id: newPageId,
+          pageNumber: nextNum,
+          title: cleanTitle,
+          body: cleanBody,
+          bodyHtml: textToBodyHtml(cleanBody),
+          documentHtml: docHtml,
+          updatedAtLabel: "Aujourd'hui",
+          timestampLabel: dateLabel,
+          tags: ['courrier', 'assistant'],
+          showChecklist: false,
+          checklistTitle: 'À noter',
+          checklist: [],
+          showSketchBlock: false,
+          sketchCaption: '',
+          sketchStrokes: [],
+          stickies: [],
+          pageStrokes: [],
+          paperType: nb.defaultPaper,
+        };
+        return {
+          ...nb,
+          updatedAtLabel: "Modifié aujourd'hui",
+          activePageId: newPageId,
+          pages: [...nb.pages, newPage],
+        };
+      })
+    );
+    setScreen('document');
   };
 
   const handleReorderNotebooks = (sourceId: string, targetId: string) => {
@@ -869,6 +944,9 @@ export default function App() {
           onApplyAssistantAction={(action) =>
             handleApplyAssistantAction(activeNotebook.id, action)
           }
+          onOpenInWordProcessor={(title, content) =>
+            handleOpenInWordProcessor(activeNotebook.id, title, content)
+          }
           onApplyDocumentSynthesis={(payload) =>
             handleApplyDocumentSynthesis(activeNotebook.id, payload)
           }
@@ -899,6 +977,9 @@ export default function App() {
           }
           onApplyAssistantAction={(action) =>
             handleApplyAssistantAction(activeNotebook.id, action)
+          }
+          onOpenInWordProcessor={(title, content) =>
+            handleOpenInWordProcessor(activeNotebook.id, title, content)
           }
           onApplyDocumentSynthesis={(payload) =>
             handleApplyDocumentSynthesis(activeNotebook.id, {

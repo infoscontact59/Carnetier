@@ -170,6 +170,7 @@ export interface BoardCard {
 export type NotebookPersonalityId =
   | 'classic'
   | 'cooking'
+  | 'admin'
   | 'journal'
   | 'project'
   | 'writing'

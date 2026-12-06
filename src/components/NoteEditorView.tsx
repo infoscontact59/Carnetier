@@ -61,6 +61,7 @@ interface NoteEditorViewProps {
     assistantMemorySummary?: string;
   }) => void;
   onApplyAssistantAction: (action: NotebookAssistantAction) => void;
+  onOpenInWordProcessor: (title: string, content: string) => void;
   onApplyDocumentSynthesis: (payload: {
     synthesis: SynthesisCoverData;
     extractedDocs: ImportedDocumentRecord[];
@@ -121,6 +122,7 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
   onUpdatePage,
   onUpdateNotebookMeta,
   onApplyAssistantAction,
+  onOpenInWordProcessor,
   onApplyDocumentSynthesis,
   onAppendDocumentChat,
   onOpenBackupModal,
@@ -2423,6 +2425,7 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
           onApplyAssistantAction(action);
           showToast(`Action appliquée : ${action.title}`);
         }}
+        onOpenInWordProcessor={onOpenInWordProcessor}
       />
     </div>
   );
