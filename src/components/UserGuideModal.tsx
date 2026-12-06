@@ -96,6 +96,12 @@ const GUIDE_CHAPTERS: GuideChapter[] = [
         description:
           'Attrapez la poignée à points de la barre du bas pour la poser où vous voulez sur la page, puis utilisez l’icône Ancre pour la remettre en place.',
       },
+      {
+        icon: 'psychology',
+        title: 'Personnalité et Assistant du carnet',
+        description:
+          'Attribuez un rôle à chaque carnet (Cuisine, Journal, Projet, Roman, ou consigne sur mesure) puis ouvrez « Assistant du carnet » en haut pour analyser toutes ses pages, appliquer des actions (liste de courses, tâches...) et faire apparaître ses marque-pages colorés sur l’étagère.',
+      },
     ],
   },
   {

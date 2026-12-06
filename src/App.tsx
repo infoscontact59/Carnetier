@@ -3,8 +3,11 @@ import {
   BindingColor,
   BindingMaterial,
   CarnetierState,
+  ChecklistItem,
   Notebook,
+  NotebookDetectedTheme,
   NotebookMode,
+  NotebookPersonalityId,
   NotePage,
   PaperType,
   ShelfCategory,
@@ -16,6 +19,7 @@ import {
   saveCarnetierState,
 } from './utils/storage';
 import { SortedStickyAppendEntry } from './utils/stickySort';
+import { NotebookAssistantAction } from './utils/notebookAssistant';
 import { BookshelfView } from './components/BookshelfView';
 import { NewNotebookModal } from './components/NewNotebookModal';
 import { NoteEditorView } from './components/NoteEditorView';
@@ -188,6 +192,8 @@ export default function App() {
     defaultPaper: PaperType;
     category: ShelfCategory;
     startCompletelyBlank: boolean;
+    personalityId: NotebookPersonalityId;
+    customInstruction: string;
   }) => {
     const id = `nb-${Date.now()}`;
     const firstPageId = `${id}-p1`;
@@ -202,6 +208,10 @@ export default function App() {
       coverPhotoDataUrl: payload.coverPhotoDataUrl,
       defaultPaper: payload.defaultPaper,
       defaultMode: 'page',
+      personalityId: payload.personalityId,
+      customInstruction: payload.customInstruction,
+      detectedThemes: [],
+      assistantMemorySummary: '',
       spineHeight: 'md',
       spineWidth: 'sm',
       updatedAtLabel: "Aujourd'hui",
@@ -416,6 +426,10 @@ export default function App() {
       bindingMaterial?: BindingMaterial;
       coverPhotoDataUrl?: string | null;
       hasBookmark?: boolean;
+      personalityId?: NotebookPersonalityId;
+      customInstruction?: string;
+      detectedThemes?: NotebookDetectedTheme[];
+      assistantMemorySummary?: string;
     }
   ) => {
     updateStateWithNotebooks((notebooks) =>
@@ -434,7 +448,110 @@ export default function App() {
           coverPhotoDataUrl: nextCover,
           hasBookmark:
             updates.hasBookmark !== undefined ? updates.hasBookmark : nb.hasBookmark,
+          personalityId: updates.personalityId ?? nb.personalityId,
+          customInstruction:
+            updates.customInstruction !== undefined
+              ? updates.customInstruction
+              : nb.customInstruction,
+          detectedThemes:
+            updates.detectedThemes !== undefined
+              ? updates.detectedThemes
+              : nb.detectedThemes,
+          assistantMemorySummary:
+            updates.assistantMemorySummary !== undefined
+              ? updates.assistantMemorySummary
+              : nb.assistantMemorySummary,
           updatedAtLabel: "Modifié aujourd'hui",
+        };
+      })
+    );
+  };
+
+  const handleApplyAssistantAction = (
+    notebookId: string,
+    action: NotebookAssistantAction
+  ) => {
+    const nowStamp = Date.now();
+    const dateLabel = formatCurrentDateLabel();
+
+    updateStateWithNotebooks((notebooks) =>
+      notebooks.map((nb) => {
+        if (nb.id !== notebookId) return nb;
+
+        if (action.kind === 'new_page') {
+          const nextNum =
+            nb.pages.reduce((max, p) => Math.max(max, p.pageNumber), 0) + 1;
+          const bodyText = action.content.trim() || action.title;
+          const newPageId = `${nb.id}-ai-${nowStamp}`;
+          const newPage: NotePage = {
+            id: newPageId,
+            pageNumber: nextNum,
+            title: action.title,
+            body: bodyText,
+            bodyHtml: textToBodyHtml(bodyText),
+            updatedAtLabel: "Aujourd'hui",
+            timestampLabel: dateLabel,
+            tags: ['assistant'],
+            showChecklist: false,
+            checklistTitle: 'À noter',
+            checklist: [],
+            showSketchBlock: false,
+            sketchCaption: '',
+            sketchStrokes: [],
+            stickies: [],
+            pageStrokes: [],
+            paperType: nb.defaultPaper,
+          };
+          return {
+            ...nb,
+            updatedAtLabel: "Modifié aujourd'hui",
+            activePageId: newPageId,
+            pages: [...nb.pages, newPage],
+          };
+        }
+
+        const targetPageId = nb.activePageId || nb.pages[0]?.id;
+        return {
+          ...nb,
+          updatedAtLabel: "Modifié aujourd'hui",
+          pages: nb.pages.map((p) => {
+            if (p.id !== targetPageId) return p;
+
+            if (action.kind === 'checklist' && action.items.length > 0) {
+              const newItems: ChecklistItem[] = action.items.map((text, idx) => ({
+                id: `ai-chk-${nowStamp}-${idx}`,
+                text,
+                checked: false,
+              }));
+              return {
+                ...p,
+                showChecklist: true,
+                checklistTitle:
+                  p.checklist.length === 0 ? action.title : p.checklistTitle || action.title,
+                checklist: [...p.checklist, ...newItems],
+                updatedAtLabel: "Aujourd'hui",
+              };
+            }
+
+            const addition = action.content.trim();
+            if (!addition) return p;
+            const separator = p.body.trim() ? '\n\n' : '';
+            const appendedText = `${action.title}\n${addition}`;
+            const nextBody = `${p.body}${separator}${appendedText}`;
+            const nextHtmlBlock = `<h3>${action.title
+              .replace(/&/g, '&amp;')
+              .replace(/</g, '&lt;')
+              .replace(/>/g, '&gt;')}</h3>${textToBodyHtml(addition)}`;
+            return {
+              ...p,
+              body: nextBody,
+              bodyHtml: `${p.bodyHtml || textToBodyHtml(p.body)}${nextHtmlBlock}`,
+              documentHtml: p.documentHtml
+                ? `${p.documentHtml}${nextHtmlBlock}`
+                : undefined,
+              updatedAtLabel: "Aujourd'hui",
+            };
+          }),
         };
       })
     );
@@ -600,6 +717,12 @@ export default function App() {
           onUpdatePage={(updatedPage) =>
             handleUpdatePage(activeNotebook.id, updatedPage)
           }
+          onUpdateNotebookMeta={(updates) =>
+            handleUpdateNotebookAppearance(activeNotebook.id, updates)
+          }
+          onApplyAssistantAction={(action) =>
+            handleApplyAssistantAction(activeNotebook.id, action)
+          }
           onOpenBackupModal={() => setShowBackupModal(true)}
         />
       )}
@@ -618,6 +741,12 @@ export default function App() {
           }
           onUpdatePage={(updatedPage) =>
             handleUpdatePage(activeNotebook.id, updatedPage)
+          }
+          onUpdateNotebookMeta={(updates) =>
+            handleUpdateNotebookAppearance(activeNotebook.id, updates)
+          }
+          onApplyAssistantAction={(action) =>
+            handleApplyAssistantAction(activeNotebook.id, action)
           }
           onOpenBackupModal={() => setShowBackupModal(true)}
         />

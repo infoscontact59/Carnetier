@@ -8,6 +8,7 @@ import {
   LooseStickyNote,
   Notebook,
   NotebookMode,
+  NotebookPersonalityId,
   ShelfCategory,
   StickyColor,
 } from '../types';
@@ -15,6 +16,10 @@ import { PWAInstallButton } from './PWAInstallButton';
 import { LooseStickiesWorkspace } from './LooseStickiesWorkspace';
 import { useMovablePanel } from '../hooks/useMovablePanel';
 import { compressImageFileToDataUrl } from '../utils/storage';
+import {
+  NOTEBOOK_PERSONALITIES,
+  getPersonalityMeta,
+} from '../utils/notebookAssistant';
 import {
   SortedStickyAppendEntry,
   hasStickyContent,
@@ -104,6 +109,8 @@ interface BookshelfViewProps {
       bindingMaterial?: BindingMaterial;
       coverPhotoDataUrl?: string | null;
       hasBookmark?: boolean;
+      personalityId?: NotebookPersonalityId;
+      customInstruction?: string;
     }
   ) => void;
   onReorderNotebooks: (sourceId: string, targetId: string) => void;
@@ -991,6 +998,17 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
     };
 
     const isArrivedTarget = arrivedNotebookIds.includes(nb.id);
+    const detectedThemes = nb.detectedThemes || [];
+    const roleMeta = getPersonalityMeta(nb.personalityId);
+    const spineTooltip = [
+      `${nb.title} (${roleMeta.label})`,
+      detectedThemes.length > 0
+        ? `Thèmes : ${detectedThemes.map((t) => t.label).join(', ')}`
+        : '',
+      'Cliquer pour sélectionner, double-cliquer pour ouvrir',
+    ]
+      .filter(Boolean)
+      .join(' — ');
 
     return (
       <button
@@ -1014,7 +1032,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
           if (suppressNextClickRef.current) return;
           onOpenNotebook(nb.id, nb.defaultMode);
         }}
-        title={`${nb.title} — cliquer pour sélectionner, double-cliquer pour ouvrir`}
+        title={spineTooltip}
         className={`group relative flex flex-col items-center ${getSpineDimensions(
           nb
         )} pt-1.5 sm:pt-2 rounded-t-[6px] rounded-b-[2px] ${
@@ -1037,10 +1055,30 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                 : ''
         }`}
       >
+        {/* Subtle AI-detected colored section/theme bookmarks peeking at top */}
+        {detectedThemes.length > 0 && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -top-3.5 sm:-top-4 left-1.5 right-3 flex items-end justify-center gap-[2px] z-0"
+          >
+            {detectedThemes.slice(0, 5).map((theme, tIdx) => (
+              <span
+                key={`${nb.id}-theme-tab-${tIdx}`}
+                title={theme.label}
+                style={{
+                  backgroundColor: theme.colorHex,
+                  height: tIdx % 2 === 0 ? '9px' : '12px',
+                }}
+                className="w-1.5 sm:w-2 rounded-t-[2px] border border-black/20 shadow-2xs transition-transform duration-200 group-hover:-translate-y-0.5"
+              />
+            ))}
+          </div>
+        )}
+
         {/* Top paper edges block peeking above cover lip */}
         <span
           aria-hidden="true"
-          className="book-pages-top w-[82%] h-1.5 sm:h-2 -mt-2.5 sm:-mt-3 mb-1 rounded-t-[2px] border-x border-t border-black/15 shrink-0"
+          className="book-pages-top relative z-10 w-[82%] h-1.5 sm:h-2 -mt-2.5 sm:-mt-3 mb-1 rounded-t-[2px] border-x border-t border-black/15 shrink-0"
         />
 
         {/* Cylindrical 3D bookbinding overlay & vertical hinge creases */}
@@ -2619,9 +2657,11 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
           appearanceNb.bindingColor,
           appearanceNb.bindingMaterial
         );
+        const effectivePersonality = appearanceNb.personalityId || 'classic';
+        const effectivePersonalityMeta = getPersonalityMeta(effectivePersonality);
         return (
           <div
-            className="fixed inset-0 z-50 flex items-center justify-center px-4 bg-light-surface-dim/75 backdrop-blur-xs"
+            className="fixed inset-0 z-50 flex items-center justify-center px-4 py-4 bg-light-surface-dim/75 backdrop-blur-xs"
             onClick={() => setAppearanceNotebookId(null)}
           >
             <div
@@ -2629,7 +2669,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
               aria-modal="true"
               aria-labelledby="appearance-dialog-title"
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-md rounded-xl bg-light-surface-container-lowest border border-light-outline-variant shadow-xl p-5 flex flex-col gap-4"
+              className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-xl bg-light-surface-container-lowest border border-light-outline-variant shadow-xl p-5 flex flex-col gap-4"
             >
               <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0">
@@ -2637,10 +2677,10 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                     id="appearance-dialog-title"
                     className="font-headline text-title-lg text-light-on-surface truncate"
                   >
-                    Reliure · {appearanceNb.title}
+                    Paramètres · {appearanceNb.title}
                   </h3>
                   <p className="font-body text-xs text-light-on-surface-variant">
-                    Choisissez une matière photo ou importez votre propre photo.
+                    Reliure, photo et personnalité de l&apos;assistant du carnet.
                   </p>
                 </div>
                 <button
@@ -2765,6 +2805,63 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                   <span className="material-symbols-outlined text-[15px]">bookmark</span>
                   <span>Signet</span>
                 </button>
+              </div>
+
+              {/* Notebook Personality & Custom Assistant Instruction */}
+              <div className="flex flex-col gap-2 pt-3 border-t border-light-outline-variant/70">
+                <span className="font-label text-label-sm text-light-on-surface inline-flex items-center gap-1.5">
+                  <span className="material-symbols-outlined text-[16px] text-light-primary">
+                    psychology
+                  </span>
+                  <span>Personnalité du carnet (Rôle / Assistant)</span>
+                </span>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {NOTEBOOK_PERSONALITIES.map((role) => {
+                    const selected = effectivePersonality === role.id;
+                    return (
+                      <button
+                        key={role.id}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() =>
+                          onUpdateNotebookAppearance(appearanceNb.id, {
+                            personalityId: role.id,
+                          })
+                        }
+                        className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-left transition-colors ${
+                          selected
+                            ? 'bg-light-inverse-surface text-light-inverse-on-surface'
+                            : 'bg-light-surface-container-low text-light-on-surface border border-light-outline-variant hover:border-light-primary'
+                        }`}
+                      >
+                        <span
+                          className="material-symbols-outlined text-[15px] shrink-0"
+                          style={{ color: selected ? undefined : role.accentHex }}
+                        >
+                          {role.icon}
+                        </span>
+                        <span className="font-label text-xs truncate">
+                          {role.label}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="font-body text-xs text-light-on-surface-variant">
+                  {effectivePersonalityMeta.shortDesc}
+                </p>
+                <textarea
+                  rows={2}
+                  value={appearanceNb.customInstruction || ''}
+                  onChange={(e) =>
+                    onUpdateNotebookAppearance(appearanceNb.id, {
+                      customInstruction: e.target.value,
+                    })
+                  }
+                  placeholder={effectivePersonalityMeta.placeholderInstruction}
+                  aria-label="Instruction personnalisée pour l'assistant de ce carnet"
+                  className="w-full px-3 py-2 rounded-md bg-light-surface-container-low border border-light-outline-variant font-body text-xs text-light-on-surface placeholder:text-light-outline focus:outline-none focus:border-light-primary resize-none"
+                />
               </div>
 
               {coverPhotoError && (

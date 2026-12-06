@@ -3,12 +3,15 @@ import {
   CarnetierState,
   DEFAULT_CATEGORIES,
   Notebook,
+  NotebookDetectedTheme,
+  NotebookPersonalityId,
   NotePage,
   NoteStickyItem,
   PaperType,
   StrokePath,
 } from '../types';
 import { INITIAL_NOTEBOOKS } from '../data/initialNotebooks';
+import { inferDefaultPersonality } from './notebookAssistant';
 
 const STORAGE_KEY = 'carnetier_local_library_v1';
 
@@ -89,10 +92,44 @@ export function normalizeNotebook(nb: Notebook): Notebook {
     };
   });
 
+  const validPersonalities: NotebookPersonalityId[] = [
+    'classic',
+    'cooking',
+    'journal',
+    'project',
+    'writing',
+    'custom',
+  ];
+  const personalityId = validPersonalities.includes(
+    nb.personalityId as NotebookPersonalityId
+  )
+    ? (nb.personalityId as NotebookPersonalityId)
+    : inferDefaultPersonality(nb);
+
+  const detectedThemes: NotebookDetectedTheme[] = Array.isArray(nb.detectedThemes)
+    ? nb.detectedThemes
+        .filter(
+          (t): t is NotebookDetectedTheme =>
+            Boolean(t) &&
+            typeof t === 'object' &&
+            typeof t.label === 'string' &&
+            typeof t.colorHex === 'string'
+        )
+        .slice(0, 6)
+    : [];
+
   return {
     ...nb,
     defaultPaper: normalizedPaper,
     defaultMode: normalizedMode,
+    personalityId,
+    customInstruction:
+      typeof nb.customInstruction === 'string' ? nb.customInstruction : '',
+    detectedThemes,
+    assistantMemorySummary:
+      typeof nb.assistantMemorySummary === 'string'
+        ? nb.assistantMemorySummary
+        : '',
     pages: normalizedPages,
   };
 }

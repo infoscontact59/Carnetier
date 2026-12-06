@@ -131,6 +131,19 @@ export interface BoardCard {
   column: 'left' | 'right';
 }
 
+export type NotebookPersonalityId =
+  | 'classic'
+  | 'cooking'
+  | 'journal'
+  | 'project'
+  | 'writing'
+  | 'custom';
+
+export interface NotebookDetectedTheme {
+  label: string;
+  colorHex: string;
+}
+
 export interface Notebook {
   id: string;
   title: string;
@@ -141,6 +154,10 @@ export interface Notebook {
   defaultPaper: PaperType;
   defaultMode: NotebookMode;
   hasBookmark?: boolean;
+  personalityId?: NotebookPersonalityId;
+  customInstruction?: string;
+  detectedThemes?: NotebookDetectedTheme[];
+  assistantMemorySummary?: string;
   spineHeight: 'sm' | 'md' | 'lg';
   spineWidth: 'sm' | 'md' | 'lg';
   updatedAtLabel: string;

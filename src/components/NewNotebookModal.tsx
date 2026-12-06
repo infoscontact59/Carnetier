@@ -4,9 +4,14 @@ import {
   BINDING_MATERIAL_OPTIONS,
   BindingColor,
   BindingMaterial,
+  NotebookPersonalityId,
   PaperType,
   ShelfCategory,
 } from '../types';
+import {
+  NOTEBOOK_PERSONALITIES,
+  getPersonalityMeta,
+} from '../utils/notebookAssistant';
 import {
   DEFAULT_MATERIAL_BY_COLOR,
   getOakPlankEdgeStyle,
@@ -28,6 +33,8 @@ interface NewNotebookModalProps {
     defaultPaper: PaperType;
     category: ShelfCategory;
     startCompletelyBlank: boolean;
+    personalityId: NotebookPersonalityId;
+    customInstruction: string;
   }) => void;
 }
 
@@ -69,9 +76,13 @@ export const NewNotebookModal: React.FC<NewNotebookModalProps> = ({
       : categories[0] || ''
   );
   const [startCompletelyBlank, setStartCompletelyBlank] = useState<boolean>(false);
+  const [personalityId, setPersonalityId] =
+    useState<NotebookPersonalityId>('classic');
+  const [customInstruction, setCustomInstruction] = useState('');
   const [addingShelf, setAddingShelf] = useState(false);
   const [newShelfName, setNewShelfName] = useState('');
   const coverFileInputRef = useRef<HTMLInputElement | null>(null);
+  const activePersonalityMeta = getPersonalityMeta(personalityId);
 
   const colorStyle = BINDING_COLOR_STYLES[bindingColor];
   const activePaperMeta =
@@ -138,6 +149,8 @@ export const NewNotebookModal: React.FC<NewNotebookModalProps> = ({
       defaultPaper,
       category,
       startCompletelyBlank,
+      personalityId,
+      customInstruction: customInstruction.trim(),
     });
   };
 
@@ -415,6 +428,61 @@ export const NewNotebookModal: React.FC<NewNotebookModalProps> = ({
                 Page de départ complètement vierge (sans tuiles « À noter », « Croquis » ou Post-it)
               </span>
             </label>
+          </div>
+
+          {/* Notebook Personality Selector */}
+          <div className="flex flex-col gap-2.5 bg-light-surface-container-low p-4 rounded-lg border border-light-outline-variant">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-label text-label-lg text-light-on-surface inline-flex items-center gap-1.5">
+                <span className="material-symbols-outlined text-[18px] text-light-primary">
+                  psychology
+                </span>
+                <span>Personnalité du carnet (Rôle / Assistant)</span>
+              </span>
+            </div>
+            <div
+              className="grid grid-cols-2 sm:grid-cols-3 gap-2"
+              role="radiogroup"
+              aria-label="Personnalité du carnet"
+            >
+              {NOTEBOOK_PERSONALITIES.map((role) => {
+                const selected = personalityId === role.id;
+                return (
+                  <button
+                    key={role.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    onClick={() => setPersonalityId(role.id)}
+                    title={role.shortDesc}
+                    className={`flex items-center gap-2 px-3 py-2 rounded-lg text-left transition-colors ${
+                      selected
+                        ? 'bg-light-inverse-surface text-light-inverse-on-surface shadow-xs'
+                        : 'bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant hover:border-light-primary'
+                    }`}
+                  >
+                    <span
+                      className="material-symbols-outlined text-[17px] shrink-0"
+                      style={{ color: selected ? undefined : role.accentHex }}
+                    >
+                      {role.icon}
+                    </span>
+                    <span className="font-label text-xs truncate">{role.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <p className="font-body text-xs text-light-on-surface-variant">
+              {activePersonalityMeta.shortDesc}
+            </p>
+            <textarea
+              rows={2}
+              value={customInstruction}
+              onChange={(e) => setCustomInstruction(e.target.value)}
+              placeholder={activePersonalityMeta.placeholderInstruction}
+              aria-label="Instruction personnalisée pour l'assistant de ce carnet"
+              className="w-full px-3 py-2 rounded-md bg-light-surface-container-lowest border border-light-outline-variant font-body text-xs sm:text-sm text-light-on-surface placeholder:text-light-outline focus:outline-none focus:border-light-primary resize-none"
+            />
           </div>
 
           {/* Shelf / Category Selector */}

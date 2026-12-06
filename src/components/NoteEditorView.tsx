@@ -2,7 +2,9 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ChecklistItem,
   Notebook,
+  NotebookDetectedTheme,
   NotebookMode,
+  NotebookPersonalityId,
   NotePage,
   NoteStickyItem,
   PaperType,
@@ -23,6 +25,8 @@ import {
   htmlToPlainText,
   importExternalDocument,
 } from '../utils/storage';
+import { NotebookAssistantAction } from '../utils/notebookAssistant';
+import { NotebookAssistantPanel } from './NotebookAssistantPanel';
 import { useMovablePanel } from '../hooks/useMovablePanel';
 import { useVoiceDictation, useVoiceReader } from '../utils/speech';
 import {
@@ -41,6 +45,13 @@ interface NoteEditorViewProps {
   onAddPage: () => void;
   onDeletePage: () => void;
   onUpdatePage: (updatedPage: NotePage) => void;
+  onUpdateNotebookMeta: (updates: {
+    personalityId?: NotebookPersonalityId;
+    customInstruction?: string;
+    detectedThemes?: NotebookDetectedTheme[];
+    assistantMemorySummary?: string;
+  }) => void;
+  onApplyAssistantAction: (action: NotebookAssistantAction) => void;
   onOpenBackupModal: () => void;
 }
 
@@ -89,6 +100,8 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
   onAddPage,
   onDeletePage,
   onUpdatePage,
+  onUpdateNotebookMeta,
+  onApplyAssistantAction,
   onOpenBackupModal,
 }) => {
   const [activeTool, setActiveTool] = useState<StylusTool>('text');
@@ -100,6 +113,7 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
   const [newChecklistText, setNewChecklistText] = useState('');
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [showShareMenu, setShowShareMenu] = useState(false);
+  const [showAssistant, setShowAssistant] = useState(false);
   const [pendingImportDoc, setPendingImportDoc] = useState<{
     title: string;
     html: string;
@@ -205,6 +219,17 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
       syncEditorDom(page);
     }
   }, [page, syncEditorDom]);
+
+  useEffect(() => {
+    if (
+      editorRef.current &&
+      document.activeElement !== editorRef.current &&
+      page.bodyHtml !== undefined &&
+      editorRef.current.innerHTML !== page.bodyHtml
+    ) {
+      editorRef.current.innerHTML = page.bodyHtml;
+    }
+  }, [page.bodyHtml]);
 
   const voiceReader = useVoiceReader();
 
@@ -1101,6 +1126,26 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
 
           {/* Icon-Only Header Commands */}
           <div className="flex flex-wrap items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setShowAssistant((v) => !v)}
+              aria-expanded={showAssistant}
+              aria-label="Assistant du carnet"
+              title="Assistant du carnet (mémoire et actions)"
+              className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-full border transition-colors shrink-0 ${
+                showAssistant
+                  ? 'bg-light-primary text-light-on-primary border-light-primary'
+                  : 'bg-light-surface-container-low text-light-on-surface-variant border-light-outline-variant hover:border-light-primary hover:text-light-primary'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                psychology
+              </span>
+              <span className="hidden md:inline font-label text-xs">
+                Assistant du carnet
+              </span>
+            </button>
+
             {voiceReader.supported && (
               <button
                 type="button"
@@ -2297,6 +2342,17 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
           </div>
         </div>
       )}
+
+      <NotebookAssistantPanel
+        isOpen={showAssistant}
+        notebook={notebook}
+        onClose={() => setShowAssistant(false)}
+        onUpdateNotebookMeta={onUpdateNotebookMeta}
+        onApplyAction={(action) => {
+          onApplyAssistantAction(action);
+          showToast(`Action appliquée : ${action.title}`);
+        }}
+      />
     </div>
   );
 };

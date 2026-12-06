@@ -1,5 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Notebook, NotebookMode, NotePage } from '../types';
+import {
+  Notebook,
+  NotebookDetectedTheme,
+  NotebookMode,
+  NotebookPersonalityId,
+  NotePage,
+} from '../types';
 import {
   buildNoteExportHtml,
   exportPageAsDoc,
@@ -12,6 +18,8 @@ import {
   INITIAL_EDITOR_FORMATS,
   readActiveEditorFormats,
 } from '../utils/editorFormats';
+import { NotebookAssistantAction } from '../utils/notebookAssistant';
+import { NotebookAssistantPanel } from './NotebookAssistantPanel';
 import { useMovablePanel } from '../hooks/useMovablePanel';
 import { useVoiceDictation, useVoiceReader } from '../utils/speech';
 import {
@@ -28,6 +36,13 @@ interface DocumentEditorViewProps {
   onSelectPage: (pageId: string) => void;
   onRenameNotebook: (title: string) => void;
   onUpdatePage: (updatedPage: NotePage) => void;
+  onUpdateNotebookMeta: (updates: {
+    personalityId?: NotebookPersonalityId;
+    customInstruction?: string;
+    detectedThemes?: NotebookDetectedTheme[];
+    assistantMemorySummary?: string;
+  }) => void;
+  onApplyAssistantAction: (action: NotebookAssistantAction) => void;
   onOpenBackupModal: () => void;
 }
 
@@ -62,8 +77,11 @@ export const DocumentEditorView: React.FC<DocumentEditorViewProps> = ({
   onSelectPage,
   onRenameNotebook,
   onUpdatePage,
+  onUpdateNotebookMeta,
+  onApplyAssistantAction,
   onOpenBackupModal,
 }) => {
+  const [showAssistant, setShowAssistant] = useState(false);
   const editorRef = useRef<HTMLDivElement | null>(null);
   const importFileInputRef = useRef<HTMLInputElement | null>(null);
   const lastPageIdRef = useRef<string>('');
@@ -197,6 +215,17 @@ export const DocumentEditorView: React.FC<DocumentEditorViewProps> = ({
       }
     }
   }, [page, onUpdatePage]);
+
+  useEffect(() => {
+    if (
+      editorRef.current &&
+      document.activeElement !== editorRef.current &&
+      page.documentHtml !== undefined &&
+      editorRef.current.innerHTML !== page.documentHtml
+    ) {
+      editorRef.current.innerHTML = page.documentHtml;
+    }
+  }, [page.documentHtml]);
 
   const syncDomFromHtml = useCallback((html: string) => {
     if (editorRef.current && editorRef.current.innerHTML !== html) {
@@ -561,6 +590,26 @@ export const DocumentEditorView: React.FC<DocumentEditorViewProps> = ({
                   </span>
                 </button>
               )}
+
+              <button
+                type="button"
+                onClick={() => setShowAssistant((v) => !v)}
+                aria-expanded={showAssistant}
+                aria-label="Assistant du carnet"
+                title="Assistant du carnet (mémoire et actions)"
+                className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-full border transition-colors shrink-0 ${
+                  showAssistant
+                    ? 'bg-light-primary text-light-on-primary border-light-primary'
+                    : 'bg-light-surface-container-low text-light-on-surface-variant border-light-outline-variant hover:border-light-primary hover:text-light-primary'
+                }`}
+              >
+                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                  psychology
+                </span>
+                <span className="hidden md:inline font-label text-xs">
+                  Assistant du carnet
+                </span>
+              </button>
 
               <input
                 ref={importFileInputRef}
@@ -1173,6 +1222,17 @@ export const DocumentEditorView: React.FC<DocumentEditorViewProps> = ({
           </div>
         </div>
       )}
+
+      <NotebookAssistantPanel
+        isOpen={showAssistant}
+        notebook={notebook}
+        onClose={() => setShowAssistant(false)}
+        onUpdateNotebookMeta={onUpdateNotebookMeta}
+        onApplyAction={(action) => {
+          onApplyAssistantAction(action);
+          showToast(`Action appliquée : ${action.title}`);
+        }}
+      />
     </div>
   );
 };
