@@ -750,6 +750,66 @@ export default function App() {
     }));
   };
 
+  const handleQuickAppendVoiceNote = (
+    notebookId: string,
+    rawContent: string
+  ): { notebookTitle: string; pageId: string } | null => {
+    const clean = rawContent.trim();
+    if (!clean) return null;
+    const target = state.notebooks.find((nb) => nb.id === notebookId);
+    if (!target) return null;
+
+    const firstLine = clean.split('\n')[0]?.trim() || '';
+    const title =
+      firstLine.length > 0 && firstLine.length <= 56
+        ? firstLine
+        : firstLine
+          ? `${firstLine.slice(0, 52).trim()}…`
+          : 'Note vocale';
+
+    const nowStamp = Date.now();
+    const newPageId = `${target.id}-voc-${nowStamp}`;
+    const maxPageNum = target.pages.reduce(
+      (max, p) => Math.max(max, p.pageNumber),
+      0
+    );
+
+    const newPage: NotePage = {
+      id: newPageId,
+      pageNumber: maxPageNum + 1,
+      title,
+      body: clean,
+      bodyHtml: textToBodyHtml(clean),
+      updatedAtLabel: "Ajouté à la voix",
+      timestampLabel: formatCurrentDateLabel(),
+      tags: ['vocal'],
+      showChecklist: false,
+      checklistTitle: 'À noter',
+      checklist: [],
+      showSketchBlock: false,
+      sketchCaption: '',
+      sketchStrokes: [],
+      stickies: [],
+      pageStrokes: [],
+      paperType: target.defaultPaper,
+    };
+
+    updateStateWithNotebooks((notebooks) =>
+      notebooks.map((nb) =>
+        nb.id === notebookId
+          ? {
+              ...nb,
+              updatedAtLabel: "Modifié aujourd'hui",
+              activePageId: newPageId,
+              pages: [...nb.pages, newPage],
+            }
+          : nb
+      )
+    );
+
+    return { notebookTitle: target.title, pageId: newPageId };
+  };
+
   const handleApplyDocumentSynthesis = (
     notebookId: string,
     payload: {
@@ -918,6 +978,7 @@ export default function App() {
           onDeletePage={handleDeletePage}
           onAppendSortedStickies={handleAppendSortedStickies}
           onRestoreNotebooksSnapshot={handleRestoreNotebooksSnapshot}
+          onAppendVoiceNote={handleQuickAppendVoiceNote}
         />
       )}
 

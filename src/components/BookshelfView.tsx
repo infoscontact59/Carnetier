@@ -14,6 +14,7 @@ import {
 } from '../types';
 import { PWAInstallButton } from './PWAInstallButton';
 import { LooseStickiesWorkspace } from './LooseStickiesWorkspace';
+import { ConversationalVoiceBanner } from './ConversationalVoiceBanner';
 import { useMovablePanel } from '../hooks/useMovablePanel';
 import { compressImageFileToDataUrl } from '../utils/storage';
 import {
@@ -27,6 +28,10 @@ import {
   requestStickyAutoSort,
   saveLooseStickies,
 } from '../utils/stickySort';
+import {
+  ShelfVoiceAssistantResult,
+  useShelfVoiceAssistant,
+} from '../utils/shelfVoiceAssistant';
 import {
   getEffectiveBindingMaterial,
   getOakPlankEdgeStyle,
@@ -118,6 +123,10 @@ interface BookshelfViewProps {
   onDeletePage: (notebookId: string, pageId: string) => void;
   onAppendSortedStickies: (entries: SortedStickyAppendEntry[]) => Notebook[];
   onRestoreNotebooksSnapshot: (snapshot: Notebook[]) => void;
+  onAppendVoiceNote: (
+    notebookId: string,
+    content: string
+  ) => { notebookTitle: string; pageId: string } | null;
 }
 
 export const BookshelfView: React.FC<BookshelfViewProps> = ({
@@ -143,6 +152,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
   onDeletePage,
   onAppendSortedStickies,
   onRestoreNotebooksSnapshot,
+  onAppendVoiceNote,
 }) => {
   const [confirmDeleteNotebookId, setConfirmDeleteNotebookId] = useState<string | null>(null);
   const [confirmDeleteShelfName, setConfirmDeleteShelfName] = useState<string | null>(null);
@@ -258,6 +268,82 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
     }, 1000);
     return () => window.clearInterval(intervalId);
   }, [Boolean(undoSortState)]);
+
+  const notebooksRef = useRef(notebooks);
+  notebooksRef.current = notebooks;
+  const [shelfVoiceNotice, setShelfVoiceNotice] = useState<string | null>(null);
+
+  const showShelfVoiceNotice = (msg: string) => {
+    setShelfVoiceNotice(msg);
+    const tid = window.setTimeout(() => setShelfVoiceNotice(null), 3500);
+    sortTimersRef.current.push(tid);
+  };
+
+  const pulseTargetNotebook = (notebookId: string) => {
+    setArrivedNotebookIds((prev) =>
+      prev.includes(notebookId) ? prev : [...prev, notebookId]
+    );
+    const tid = window.setTimeout(() => {
+      setArrivedNotebookIds((prev) => prev.filter((id) => id !== notebookId));
+    }, 1400);
+    sortTimersRef.current.push(tid);
+  };
+
+  const executeShelfVoiceResult = (
+    result: ShelfVoiceAssistantResult
+  ): string | null => {
+    if (result.action === 'ajouter_note') {
+      const content = result.contenu_note.trim();
+      if (!content) return null;
+
+      if (result.carnet_id) {
+        const added = onAppendVoiceNote(result.carnet_id, content);
+        if (added) {
+          pulseTargetNotebook(result.carnet_id);
+          return `Ajouté dans « ${added.notebookTitle} »`;
+        }
+      }
+
+      // Fallback or explicit null carnet_id -> create a loose Post-it in workspace
+      const firstLine = content.split('\n')[0]?.trim() || '';
+      const stickyTitle =
+        firstLine.length > 0 && firstLine.length <= 44
+          ? firstLine
+          : firstLine
+            ? `${firstLine.slice(0, 40).trim()}…`
+            : 'Note vocale';
+      const colors: StickyColor[] = ['butter', 'mint', 'blush'];
+      setLooseStickies((prev) => [
+        ...prev,
+        {
+          id: `st-voc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          color: colors[prev.length % colors.length],
+          inputMode: 'text',
+          title: stickyTitle,
+          body: content,
+          strokes: [],
+        },
+      ]);
+      return 'Post-it ajouté sur l’espace de travail';
+    }
+
+    if (result.carnet_id) {
+      const matched = notebooksRef.current.find(
+        (nb) => nb.id === result.carnet_id
+      );
+      if (matched) {
+        pulseTargetNotebook(matched.id);
+        return `À propos de « ${matched.title} »`;
+      }
+    }
+    return 'Réponse de Carnetier';
+  };
+
+  const shelfVoice = useShelfVoiceAssistant({
+    getNotebooks: () => notebooksRef.current,
+    onExecuteResult: executeShelfVoiceResult,
+    onErrorNotice: showShelfVoiceNotice,
+  });
 
   const handleAddLooseSticky = () => {
     setStickySortError(null);
@@ -1271,11 +1357,11 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2 flex-1 justify-end sm:max-w-xl">
+          <div className="flex items-center gap-1.5 sm:gap-2 flex-1 justify-end sm:max-w-2xl">
             <form
               role="search"
               onSubmit={(e) => e.preventDefault()}
-              className="flex items-center flex-1 min-w-[140px] sm:max-w-xs min-h-[36px] pl-3 pr-1.5 rounded-full bg-light-surface-container-lowest border border-light-outline-variant focus-within:border-light-primary transition-colors"
+              className="flex items-center flex-1 min-w-[120px] sm:max-w-xs min-h-[36px] pl-3 pr-1.5 rounded-full bg-light-surface-container-lowest border border-light-outline-variant focus-within:border-light-primary transition-colors"
             >
               <input
                 id="search-input-pc"
@@ -1305,6 +1391,40 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                 </button>
               )}
             </form>
+
+            {/* Talk to Carnetier (Hands-Free Shelf Voice Assistant) */}
+            <button
+              type="button"
+              onClick={shelfVoice.toggle}
+              aria-pressed={shelfVoice.isActive}
+              aria-label={
+                shelfVoice.isActive
+                  ? 'Arrêter l’assistant vocal Carnetier'
+                  : 'Parler à Carnetier'
+              }
+              title={
+                shelfVoice.isActive
+                  ? 'Arrêter l’échange vocal mains libres'
+                  : 'Parler à Carnetier : dicter une note rapide ou poser une question sur vos carnets'
+              }
+              className={`inline-flex items-center gap-1.5 h-9 px-3 rounded-full border shadow-2xs transition-all shrink-0 ${
+                shelfVoice.isActive
+                  ? 'bg-[#2F5D50] text-white border-[#2F5D50] animate-pulse'
+                  : 'bg-light-surface-container-low text-light-on-surface border-light-outline-variant hover:border-light-primary hover:text-light-primary'
+              }`}
+            >
+              <span
+                className={`material-symbols-outlined text-[18px] ${
+                  shelfVoice.isActive ? '' : 'text-light-primary'
+                }`}
+                aria-hidden="true"
+              >
+                {shelfVoice.isActive ? 'stop_circle' : 'mic'}
+              </span>
+              <span className="hidden md:inline font-label text-xs whitespace-nowrap">
+                {shelfVoice.isActive ? 'Stop vocal' : 'Parler à Carnetier'}
+              </span>
+            </button>
 
             {/* Guide Button */}
             <button
@@ -2999,6 +3119,32 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
           </motion.div>
         )}
       </AnimatePresence>
+
+      {shelfVoiceNotice && (
+        <div
+          role="alert"
+          className="fixed top-20 right-4 z-50 px-3.5 py-2 rounded-full bg-light-inverse-surface text-light-inverse-on-surface shadow-lg font-label text-label-sm flex items-center gap-2 max-w-[92vw]"
+        >
+          <span className="material-symbols-outlined text-[16px] text-sticky-butter shrink-0">
+            info
+          </span>
+          <span className="truncate">{shelfVoiceNotice}</span>
+        </div>
+      )}
+
+      <ConversationalVoiceBanner
+        phase={shelfVoice.phase}
+        interimText={shelfVoice.interimText}
+        lastTranscript={shelfVoice.lastTranscript}
+        lastAiReply={shelfVoice.lastAiReply}
+        pauseReason={shelfVoice.pauseReason}
+        labelPrefix="Parler à Carnetier"
+        listeningHint="Dictez une note rapide ou posez une question sur vos carnets..."
+        actionBadge={shelfVoice.lastActionBadge}
+        bottomClass={undoSortState ? 'bottom-20' : 'bottom-5'}
+        onResume={shelfVoice.resume}
+        onStop={shelfVoice.stop}
+      />
     </div>
   );
 };

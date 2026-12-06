@@ -1409,6 +1409,193 @@ async function startServer() {
     }
   });
 
+  app.post('/api/shelf-voice-assistant', async (req, res) => {
+    try {
+      const apiKey = process.env.GEMINI_API_KEY?.trim();
+      if (!apiKey) {
+        res.status(503).json({
+          error:
+            "Clé API Gemini manquante dans les secrets du serveur (Settings > Secrets).",
+        });
+        return;
+      }
+
+      const transcript =
+        typeof req.body?.transcript === 'string'
+          ? req.body.transcript.trim().slice(0, 4000)
+          : '';
+      if (!transcript) {
+        res.status(400).json({ error: 'Aucune parole détectée à traiter.' });
+        return;
+      }
+
+      const rawNotebooks = Array.isArray(req.body?.notebooks)
+        ? req.body.notebooks
+        : [];
+      const notebooks = rawNotebooks
+        .filter(
+          (n: unknown): n is Record<string, unknown> =>
+            Boolean(n) && typeof n === 'object'
+        )
+        .slice(0, 80)
+        .map((n: Record<string, unknown>) => ({
+          id: String(n.id ?? '').trim().slice(0, 120),
+          title: String(n.title ?? '').trim().slice(0, 160),
+          category: String(n.category ?? '').trim().slice(0, 120),
+          personalityId: String(n.personalityId ?? 'classic')
+            .trim()
+            .slice(0, 40),
+          description: String(n.description ?? '').trim().slice(0, 1200),
+        }))
+        .filter((n: { id: string; title: string }) => Boolean(n.id && n.title));
+
+      const validNotebookIds = new Set(notebooks.map((n: { id: string }) => n.id));
+
+      const catalogText =
+        notebooks.length > 0
+          ? notebooks
+              .map(
+                (n: {
+                  id: string;
+                  title: string;
+                  category: string;
+                  personalityId: string;
+                  description: string;
+                }) =>
+                  `- ID: ${n.id} | Titre: "${n.title}" | Étagère: "${n.category}" | Rôle: ${n.personalityId}${
+                    n.description ? ` | Contenu/Aperçu: ${n.description}` : ''
+                  }`
+              )
+              .join('\n')
+          : '(Aucun carnet existant sur les étagères pour le moment)';
+
+      const promptText = [
+        'LISTE DES CARNETS SUR LES ÉTAGÈRES DE CARNETIER :',
+        catalogText,
+        '',
+        "PAROLES DE L'UTILISATEUR :",
+        transcript,
+      ].join('\n');
+
+      const ai = createGeminiClient();
+      const response = await generateWithRetry(() =>
+        ai.models.generateContent({
+          model: 'gemini-4-hydrogen',
+          contents: promptText,
+          config: {
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+            systemInstruction: [
+              "Tu es l'assistant vocal mains libres de Carnetier sur l'écran principal des étagères.",
+              "L'utilisateur peut : (1) dicter une note rapide ou démarrer un texte à ranger dans un carnet ou sur un Post-it, OU (2) poser une question sur ses carnets et leur contenu.",
+              'Retourne STRICTEMENT un objet JSON en français avec exactement ces 4 champs :',
+              '- "action" : "ajouter_note" si l’utilisateur dicte une note, une idée, une recette, une tâche, un mémo ou demande d’écrire/noter quelque chose ; "repondre_question" si l’utilisateur pose une question ou demande une information sur ses carnets.',
+              '- "carnet_id" : pour "ajouter_note", l’ID exact du carnet le plus pertinent parmi la liste fournie, OU null (ou chaîne vide "") s’il n’y a aucun carnet pertinent ou s’il vaut mieux créer un Post-it en vrac sur l’espace de travail. Pour "repondre_question", mets l’ID du carnet principal concerné si applicable, sinon "".',
+              '- "contenu_note" : pour "ajouter_note", le texte propre, corrigé et bien structuré (sans balises HTML ni Markdown complexe) prêt à être ajouté dans le carnet ou sur le Post-it. Pour "repondre_question", mets "".',
+              '- "reponse_vocale" : une réponse orale courte, chaleureuse et naturelle (1 à 2 phrases maximum, sans symboles Markdown), lue à voix haute pour confirmer dans quel carnet (ou Post-it) la note a été ajoutée, ou pour répondre directement à la question, en proposant de continuer.',
+            ].join('\n'),
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                action: {
+                  type: Type.STRING,
+                  enum: ['ajouter_note', 'repondre_question'],
+                },
+                carnet_id: {
+                  type: Type.STRING,
+                },
+                contenu_note: {
+                  type: Type.STRING,
+                },
+                reponse_vocale: {
+                  type: Type.STRING,
+                },
+              },
+              required: [
+                'action',
+                'carnet_id',
+                'contenu_note',
+                'reponse_vocale',
+              ],
+            },
+          },
+        })
+      );
+
+      const parsed = JSON.parse((response.text ?? '{}').trim()) as Record<
+        string,
+        unknown
+      >;
+
+      const action: 'ajouter_note' | 'repondre_question' =
+        parsed.action === 'repondre_question'
+          ? 'repondre_question'
+          : 'ajouter_note';
+
+      const rawCarnetId =
+        typeof parsed.carnet_id === 'string' ? parsed.carnet_id.trim() : '';
+      const resolvedCarnetId =
+        rawCarnetId &&
+        rawCarnetId.toLowerCase() !== 'null' &&
+        validNotebookIds.has(rawCarnetId)
+          ? rawCarnetId
+          : null;
+
+      const noteContent =
+        action === 'ajouter_note'
+          ? typeof parsed.contenu_note === 'string' &&
+            parsed.contenu_note.trim()
+            ? parsed.contenu_note.trim()
+            : transcript
+          : '';
+
+      const fallbackReply =
+        action === 'repondre_question'
+          ? "Voici ce que j'ai trouvé dans vos carnets. Souhaitez-vous autre chose ?"
+          : resolvedCarnetId
+            ? `C'est noté dans votre carnet. Souhaitez-vous ajouter autre chose ?`
+            : `J'ai créé un Post-it sur votre espace de travail. Souhaitez-vous ajouter autre chose ?`;
+
+      const voiceReply =
+        typeof parsed.reponse_vocale === 'string' &&
+        parsed.reponse_vocale.trim()
+          ? parsed.reponse_vocale.trim().slice(0, 360)
+          : fallbackReply;
+
+      res.json({
+        action,
+        carnet_id: resolvedCarnetId,
+        contenu_note: noteContent,
+        reponse_vocale: voiceReply,
+      });
+    } catch (err: unknown) {
+      const status =
+        typeof err === 'object' && err !== null && 'status' in err
+          ? Number((err as { status?: number }).status)
+          : 500;
+      const message =
+        err instanceof Error ? err.message : 'Erreur serveur inattendue.';
+
+      if (status === 403 || status === 400 || message.includes('API_KEY_INVALID')) {
+        res.status(status).json({
+          error:
+            "Clé API Gemini invalide ou refusée. Vérifiez la clé dans Settings > Secrets.",
+        });
+        return;
+      }
+      if (status === 429) {
+        res.status(429).json({
+          error:
+            'Limite de requêtes Gemini atteinte. Réessayez dans quelques instants.',
+        });
+        return;
+      }
+      res.status(500).json({
+        error: `Impossible de traiter la demande vocale : ${message}`,
+      });
+    }
+  });
+
   if (!IS_PROD) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({

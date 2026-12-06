@@ -7,6 +7,10 @@ interface ConversationalVoiceBannerProps {
   lastTranscript: string;
   lastAiReply: string;
   pauseReason: string | null;
+  labelPrefix?: string;
+  listeningHint?: string;
+  actionBadge?: string | null;
+  bottomClass?: string;
   onResume: () => void;
   onStop: () => void;
 }
@@ -17,6 +21,10 @@ export const ConversationalVoiceBanner: React.FC<ConversationalVoiceBannerProps>
   lastTranscript,
   lastAiReply,
   pauseReason,
+  labelPrefix = 'Mode conversationnel',
+  listeningHint = 'Dictez vos idées en vrac ou donnez une consigne...',
+  actionBadge = null,
+  bottomClass = 'bottom-20',
   onResume,
   onStop,
 }) => {
@@ -26,7 +34,7 @@ export const ConversationalVoiceBanner: React.FC<ConversationalVoiceBannerProps>
     <div
       role="status"
       aria-live="polite"
-      className="fixed bottom-20 left-1/2 -translate-x-1/2 z-50 no-print w-[min(94vw,620px)] rounded-2xl bg-light-surface-container-lowest border-2 border-light-primary shadow-2xl px-4 py-3 flex items-center justify-between gap-3"
+      className={`fixed ${bottomClass} left-1/2 -translate-x-1/2 z-50 no-print w-[min(94vw,640px)] rounded-2xl bg-light-surface-container-lowest border-2 border-light-primary shadow-2xl px-4 py-3 flex items-center justify-between gap-3`}
     >
       <div className="flex items-center gap-3 min-w-0 flex-1">
         {phase === 'listening' && (
@@ -56,21 +64,30 @@ export const ConversationalVoiceBanner: React.FC<ConversationalVoiceBannerProps>
           </div>
         )}
 
-        <div className="flex flex-col min-w-0">
-          <span className="font-label text-xs text-light-primary uppercase tracking-wide">
-            {phase === 'listening' && 'Mode conversationnel · À l’écoute'}
-            {phase === 'thinking' && 'Mode conversationnel · Rédaction Gemini...'}
-            {phase === 'speaking' && 'Mode conversationnel · L’assistant vous répond'}
-            {phase === 'paused' && 'Mode conversationnel · En pause'}
-          </span>
+        <div className="flex flex-col min-w-0 gap-0.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-label text-xs text-light-primary uppercase tracking-wide">
+              {phase === 'listening' && `${labelPrefix} · À l’écoute`}
+              {phase === 'thinking' && `${labelPrefix} · Analyse Gemini...`}
+              {phase === 'speaking' && `${labelPrefix} · Réponse vocale`}
+              {phase === 'paused' && `${labelPrefix} · En pause`}
+            </span>
+            {actionBadge && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sticky-mint text-[#1E3D34] font-label text-[11px]">
+                <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                  check_circle
+                </span>
+                <span className="truncate max-w-[220px]">{actionBadge}</span>
+              </span>
+            )}
+          </div>
 
-          <p className="font-body text-sm text-light-on-surface truncate">
-            {phase === 'listening' &&
-              (interimText || 'Dictez vos idées en vrac ou donnez une consigne...')}
+          <p className="font-body text-sm text-light-on-surface line-clamp-2">
+            {phase === 'listening' && (interimText || listeningHint)}
             {phase === 'thinking' &&
-              (lastTranscript ? `« ${lastTranscript} »` : 'Mise au propre en cours...')}
+              (lastTranscript ? `« ${lastTranscript} »` : 'Traitement en cours...')}
             {phase === 'speaking' &&
-              (lastAiReply ? `« ${lastAiReply} »` : 'Lecture vocale de la confirmation...')}
+              (lastAiReply ? `« ${lastAiReply} »` : 'Lecture vocale de la réponse...')}
             {phase === 'paused' && (pauseReason || 'Micro en pause.')}
           </p>
         </div>
