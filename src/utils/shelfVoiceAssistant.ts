@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Notebook, WebSourceLink } from '../types';
+import {
+  BindingColor,
+  Notebook,
+  NotebookPersonalityId,
+  WebSourceLink,
+} from '../types';
 import { htmlToPlainText } from './storage';
 import {
   getSpeechRecognitionCtor,
@@ -8,11 +13,18 @@ import {
 } from './speech';
 import { ConversationalVoicePhase } from './voiceConversation';
 
-export type ShelfVoiceActionType = 'ajouter_note' | 'repondre_question';
+export type ShelfVoiceActionType =
+  | 'utiliser_carnet_existant'
+  | 'creer_nouveau_carnet'
+  | 'creer_postit'
+  | 'repondre_question';
 
 export interface ShelfVoiceAssistantResult {
   action: ShelfVoiceActionType;
   carnet_id: string | null;
+  nouveau_carnet_titre?: string;
+  nouveau_carnet_role?: NotebookPersonalityId;
+  nouveau_carnet_couleur?: BindingColor;
   contenu_note: string;
   reponse_vocale: string;
   sources?: WebSourceLink[];
@@ -111,12 +123,30 @@ export async function requestShelfVoiceAssistantTurn(
         .slice(0, 4)
     : [];
 
+  const rawAction = data.action;
+  const action: ShelfVoiceActionType =
+    rawAction === 'creer_nouveau_carnet'
+      ? 'creer_nouveau_carnet'
+      : rawAction === 'creer_postit'
+        ? 'creer_postit'
+        : rawAction === 'repondre_question'
+          ? 'repondre_question'
+          : 'utiliser_carnet_existant';
+
   return {
-    action: data.action === 'repondre_question' ? 'repondre_question' : 'ajouter_note',
-    carnet_id: typeof data.carnet_id === 'string' && data.carnet_id.trim()
-      ? data.carnet_id.trim()
-      : null,
-    contenu_note: typeof data.contenu_note === 'string' ? data.contenu_note.trim() : '',
+    action,
+    carnet_id:
+      typeof data.carnet_id === 'string' && data.carnet_id.trim()
+        ? data.carnet_id.trim()
+        : null,
+    nouveau_carnet_titre:
+      typeof data.nouveau_carnet_titre === 'string'
+        ? data.nouveau_carnet_titre.trim()
+        : undefined,
+    nouveau_carnet_role: data.nouveau_carnet_role,
+    nouveau_carnet_couleur: data.nouveau_carnet_couleur,
+    contenu_note:
+      typeof data.contenu_note === 'string' ? data.contenu_note.trim() : '',
     reponse_vocale: data.reponse_vocale.trim(),
     sources,
   };

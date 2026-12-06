@@ -315,6 +315,75 @@ export default function App() {
     setScreen('editor');
   };
 
+  const handleCreateNotebookWithOptions = (options: {
+    title: string;
+    personalityId?: NotebookPersonalityId;
+    bindingColor?: BindingColor;
+    initialContent?: string;
+    sources?: WebSourceLink[];
+  }): { notebookId: string; notebookTitle: string } => {
+    const id = `nb-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const firstPageId = `${id}-p1`;
+    const cleanTitle = options.title.trim() || 'Nouveau carnet';
+    const cleanContent = options.initialContent?.trim() || '';
+    const category = state.categories[0] || 'Vie quotidienne';
+
+    const newPage: NotePage = {
+      id: firstPageId,
+      pageNumber: 1,
+      title: cleanTitle,
+      body: cleanContent,
+      bodyHtml: cleanContent ? textToBodyHtml(cleanContent) : undefined,
+      updatedAtLabel: "Aujourd'hui",
+      timestampLabel: formatCurrentDateLabel(),
+      tags: ['vocal', 'nouveau'],
+      showChecklist: false,
+      checklistTitle: 'À noter',
+      checklist: [],
+      showSketchBlock: false,
+      sketchCaption: '',
+      sketchStrokes: [],
+      stickies: [],
+      pageStrokes: [],
+      paperType: 'dotted',
+      webSources: mergeWebSources(undefined, options.sources),
+    };
+
+    const newNotebook: Notebook = {
+      id,
+      title: cleanTitle,
+      category,
+      bindingColor: options.bindingColor || 'terracotta',
+      bindingMaterial: 'leather',
+      defaultPaper: 'dotted',
+      defaultMode: 'page',
+      personalityId: options.personalityId || 'classic',
+      customInstruction: '',
+      detectedThemes: [],
+      assistantMemorySummary: '',
+      spineHeight: 'md',
+      spineWidth: 'sm',
+      updatedAtLabel: "Aujourd'hui",
+      activePageId: firstPageId,
+      boardTitle: 'Notes',
+      boardCards: [],
+      boardStrokes: [],
+      pages: [newPage],
+    };
+
+    setState((prev) => ({
+      ...prev,
+      categories: prev.categories.includes(category)
+        ? prev.categories
+        : [...prev.categories, category],
+      notebooks: [...prev.notebooks, newNotebook],
+      selectedNotebookId: id,
+      lastBackupTime: prev.autoBackup ? formatCurrentTime() : prev.lastBackupTime,
+    }));
+
+    return { notebookId: id, notebookTitle: cleanTitle };
+  };
+
   const handleDeleteNotebook = (notebookId: string) => {
     setState((prev) => {
       const remaining = prev.notebooks.filter((nb) => nb.id !== notebookId);
@@ -1002,6 +1071,7 @@ export default function App() {
           onAppendSortedStickies={handleAppendSortedStickies}
           onRestoreNotebooksSnapshot={handleRestoreNotebooksSnapshot}
           onAppendVoiceNote={handleQuickAppendVoiceNote}
+          onCreateNotebookWithOptions={handleCreateNotebookWithOptions}
         />
       )}
 

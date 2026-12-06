@@ -130,6 +130,13 @@ interface BookshelfViewProps {
     content: string,
     sources?: WebSourceLink[]
   ) => { notebookTitle: string; pageId: string } | null;
+  onCreateNotebookWithOptions: (options: {
+    title: string;
+    personalityId?: NotebookPersonalityId;
+    bindingColor?: BindingColor;
+    initialContent?: string;
+    sources?: WebSourceLink[];
+  }) => { notebookId: string; notebookTitle: string };
 }
 
 export const BookshelfView: React.FC<BookshelfViewProps> = ({
@@ -156,6 +163,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
   onAppendSortedStickies,
   onRestoreNotebooksSnapshot,
   onAppendVoiceNote,
+  onCreateNotebookWithOptions,
 }) => {
   const [confirmDeleteNotebookId, setConfirmDeleteNotebookId] = useState<string | null>(null);
   const [confirmDeleteShelfName, setConfirmDeleteShelfName] = useState<string | null>(null);
@@ -295,11 +303,36 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
   const executeShelfVoiceResult = (
     result: ShelfVoiceAssistantResult
   ): string | null => {
-    if (result.action === 'ajouter_note') {
+    if (result.action === 'creer_nouveau_carnet') {
       const content = result.contenu_note.trim();
-      if (!content) return null;
+      const title = result.nouveau_carnet_titre?.trim() || 'Nouveau carnet';
+      const role = result.nouveau_carnet_role || 'classic';
+      const color = result.nouveau_carnet_couleur || 'terracotta';
 
-      if (result.carnet_id) {
+      const created = onCreateNotebookWithOptions({
+        title,
+        personalityId: role,
+        bindingColor: color,
+        initialContent: content || `Carnet créé par l'assistant vocal le ${new Date().toLocaleDateString('fr-FR')}.`,
+        sources: result.sources,
+      });
+
+      if (created) {
+        pulseTargetNotebook(created.notebookId);
+        return `Nouveau carnet créé : « ${created.notebookTitle} »`;
+      }
+    }
+
+    if (
+      result.action === 'utiliser_carnet_existant' ||
+      result.action === 'creer_postit'
+    ) {
+      const content = result.contenu_note.trim();
+      if (!content && result.action === 'creer_postit') {
+        return 'Post-it vide';
+      }
+
+      if (result.action === 'utiliser_carnet_existant' && result.carnet_id) {
         const added = onAppendVoiceNote(
           result.carnet_id,
           content,
@@ -311,7 +344,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
         }
       }
 
-      // Fallback or explicit null carnet_id -> create a loose Post-it in workspace
+      // Create loose Post-it on workspace
       const firstLine = content.split('\n')[0]?.trim() || '';
       const stickyTitle =
         firstLine.length > 0 && firstLine.length <= 44

@@ -1713,18 +1713,32 @@ async function startServer() {
 
       const rawActionTag = extractTagBlock(rawText, 'ACTION').toLowerCase();
       const rawCarnetTag = extractTagBlock(rawText, 'CARNET_ID').trim();
+      const rawNewTitleTag = extractTagBlock(rawText, 'NOUVEAU_CARNET_TITRE').trim();
+      const rawNewRoleTag = extractTagBlock(rawText, 'NOUVEAU_CARNET_ROLE').trim().toLowerCase();
+      const rawNewColorTag = extractTagBlock(rawText, 'NOUVEAU_CARNET_COULEUR').trim().toLowerCase();
       const rawContentTag = extractTagBlock(rawText, 'CONTENU_NOTE').trim();
       const rawVoiceTag = extractTagBlock(rawText, 'REPONSE_VOCALE').trim();
 
-      const action: 'ajouter_note' | 'repondre_question' =
-        rawActionTag.includes('repondre_question') ||
-        (!rawActionTag && !rawContentTag && rawVoiceTag)
-          ? 'repondre_question'
-          : 'ajouter_note';
+      let action: 'utiliser_carnet_existant' | 'creer_nouveau_carnet' | 'creer_postit' | 'repondre_question' = 'utiliser_carnet_existant';
+      if (rawActionTag.includes('repondre_question')) {
+        action = 'repondre_question';
+      } else if (rawActionTag.includes('creer_nouveau_carnet') || (!rawActionTag && rawNewTitleTag)) {
+        action = 'creer_nouveau_carnet';
+      } else if (rawActionTag.includes('creer_postit') || (!rawActionTag && !rawCarnetTag && !rawNewTitleTag && rawContentTag)) {
+        action = 'creer_postit';
+      } else {
+        const cleanedCarnetCandidate = rawCarnetTag.replace(/^["'`]|["'`]$/g, '').trim();
+        const resolvedId =
+          cleanedCarnetCandidate &&
+          cleanedCarnetCandidate.toLowerCase() !== 'null' &&
+          cleanedCarnetCandidate.toLowerCase() !== 'aucun' &&
+          validNotebookIds.has(cleanedCarnetCandidate)
+            ? cleanedCarnetCandidate
+            : null;
+        action = resolvedId ? 'utiliser_carnet_existant' : (rawNewTitleTag ? 'creer_nouveau_carnet' : 'creer_postit');
+      }
 
-      const cleanedCarnetCandidate = rawCarnetTag
-        .replace(/^["'`]|["'`]$/g, '')
-        .trim();
+      const cleanedCarnetCandidate = rawCarnetTag.replace(/^["'`]|["'`]$/g, '').trim();
       const resolvedCarnetId =
         cleanedCarnetCandidate &&
         cleanedCarnetCandidate.toLowerCase() !== 'null' &&
@@ -1733,10 +1747,15 @@ async function startServer() {
           ? cleanedCarnetCandidate
           : null;
 
+      const nouveauCarnetTitre = rawNewTitleTag.replace(/^["'`]|["'`]$/g, '').trim() || 'Mon nouveau carnet';
+      const ALLOWED_ROLES = new Set(['classic', 'cooking', 'admin', 'journal', 'project', 'writing']);
+      const nouveauCarnetRole = ALLOWED_ROLES.has(rawNewRoleTag) ? rawNewRoleTag : 'classic';
+      const ALLOWED_COLORS = new Set(['terracotta', 'sage', 'ochre', 'slate', 'plum', 'teal', 'cream']);
+      const nouveauCarnetCouleur = ALLOWED_COLORS.has(rawNewColorTag) ? rawNewColorTag : 'terracotta';
+
       const noteContent =
-        action === 'ajouter_note'
-          ? rawContentTag ||
-            (!rawVoiceTag && rawText ? rawText : transcript)
+        action !== 'repondre_question'
+          ? rawContentTag || (!rawVoiceTag && rawText ? rawText : transcript)
           : '';
 
       const fallbackReply =
@@ -1744,15 +1763,20 @@ async function startServer() {
           ? rawText && !rawVoiceTag
             ? rawText.slice(0, 320)
             : "Voici ce que j'ai trouvé. Souhaitez-vous autre chose ?"
-          : resolvedCarnetId
-            ? `C'est noté dans votre carnet. Souhaitez-vous ajouter autre chose ?`
-            : `J'ai créé un Post-it sur votre espace de travail. Souhaitez-vous ajouter autre chose ?`;
+          : action === 'creer_nouveau_carnet'
+            ? `C'est fait, j'ai créé le carnet « ${nouveauCarnetTitre} » sur votre étagère et y ai ajouté votre note. Souhaitez-vous autre chose ?`
+            : resolvedCarnetId
+              ? `C'est noté dans votre carnet. Souhaitez-vous ajouter autre chose ?`
+              : `J'ai créé un Post-it sur votre espace de travail. Souhaitez-vous ajouter autre chose ?`;
 
       const voiceReply = (rawVoiceTag || fallbackReply).slice(0, 360);
 
       res.json({
         action,
         carnet_id: resolvedCarnetId,
+        nouveau_carnet_titre: nouveauCarnetTitre,
+        nouveau_carnet_role: nouveauCarnetRole,
+        nouveau_carnet_couleur: nouveauCarnetCouleur,
         contenu_note: noteContent,
         reponse_vocale: voiceReply,
         sources,
