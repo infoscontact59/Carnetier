@@ -137,6 +137,11 @@ interface BookshelfViewProps {
     initialContent?: string;
     sources?: WebSourceLink[];
   }) => { notebookId: string; notebookTitle: string };
+  onMoveNotebook: (
+    notebookId: string,
+    targetCategory: string,
+    targetNotebookId?: string
+  ) => void;
 }
 
 export const BookshelfView: React.FC<BookshelfViewProps> = ({
@@ -164,6 +169,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
   onRestoreNotebooksSnapshot,
   onAppendVoiceNote,
   onCreateNotebookWithOptions,
+  onMoveNotebook,
 }) => {
   const [confirmDeleteNotebookId, setConfirmDeleteNotebookId] = useState<string | null>(null);
   const [confirmDeleteShelfName, setConfirmDeleteShelfName] = useState<string | null>(null);
@@ -227,13 +233,16 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
   const commandsPanel = useMovablePanel('carnetier_pos_shelf_commands_v1');
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
-  // Drag-and-drop shelf reordering state
+  // Drag-and-drop shelf & inter-shelf state
   const [isTrackingDrag, setIsTrackingDrag] = useState(false);
   const [draggingNbId, setDraggingNbId] = useState<string | null>(null);
-  const [dragTranslateX, setDragTranslateX] = useState<number>(0);
+  const [dragTranslate, setDragTranslate] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [dropTargetNbId, setDropTargetNbId] = useState<string | null>(null);
   const [draggedWidth, setDraggedWidth] = useState<number>(64);
   const [draggingPoolIds, setDraggingPoolIds] = useState<string[]>([]);
+  const [dragSourceCategory, setDragSourceCategory] = useState<string | null>(null);
+  const [hoveredShelfCategory, setHoveredShelfCategory] = useState<string | null>(null);
+  const hoveredShelfCatRef = useRef<string | null>(null);
 
   const spineRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const stickyCardRefs = useRef<Record<string, HTMLDivElement | null>>({});
@@ -241,6 +250,8 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
   const suppressNextClickRef = useRef(false);
   const onReorderRef = useRef(onReorderNotebooks);
   onReorderRef.current = onReorderNotebooks;
+  const onMoveNotebookRef = useRef(onMoveNotebook);
+  onMoveNotebookRef.current = onMoveNotebook;
 
   const [looseStickies, setLooseStickies] = useState<LooseStickyNote[]>(() =>
     loadLooseStickies()
@@ -419,6 +430,33 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
     setLooseStickies((prev) => prev.filter((st) => st.id !== id));
   };
 
+  const handleTransferSticky = (
+    sticky: LooseStickyNote,
+    targetNotebookId?: string,
+    newNotebookTitle?: string
+  ) => {
+    const rawContent = (sticky.title ? `${sticky.title}\n\n` : '') + (sticky.body || '');
+    const cleanContent = rawContent.trim() || 'Note transférée';
+
+    if (targetNotebookId) {
+      const added = onAppendVoiceNote(targetNotebookId, cleanContent, sticky.webSources);
+      handleDeleteLooseSticky(sticky.id);
+      if (added) {
+        pulseTargetNotebook(targetNotebookId);
+        showShelfVoiceNotice(`Post-it transféré dans « ${added.notebookTitle} »`);
+      }
+    } else if (newNotebookTitle) {
+      const created = onCreateNotebookWithOptions({
+        title: newNotebookTitle.trim() || 'Nouveau carnet',
+        initialContent: cleanContent,
+        sources: sticky.webSources,
+      });
+      handleDeleteLooseSticky(sticky.id);
+      pulseTargetNotebook(created.notebookId);
+      showShelfVoiceNotice(`Nouveau carnet créé : « ${created.notebookTitle} »`);
+    }
+  };
+
   const handleUndoAutoSort = () => {
     if (!undoSortState) return;
     clearSortTimers();
@@ -574,6 +612,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
   const pointerDragRef = useRef<{
     nbId: string;
     poolIds: string[];
+    sourceCategory: string;
     startX: number;
     startY: number;
     isDragging: boolean;
@@ -958,15 +997,10 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
 
       const dx = e.clientX - st.startX;
       const dy = e.clientY - st.startY;
+      const dist = Math.hypot(dx, dy);
 
       if (!st.isDragging) {
-        if (Math.abs(dy) > 14 && Math.abs(dy) > Math.abs(dx)) {
-          pointerDragRef.current = null;
-          setIsTrackingDrag(false);
-          return;
-        }
-
-        if (Math.abs(dx) > 6 && Math.abs(dx) >= Math.abs(dy) * 0.75) {
+        if (dist > 7) {
           const snapshot = st.poolIds
             .map((id) => {
               const el = spineRefs.current[id];
@@ -979,46 +1013,65 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                 item !== null
             );
 
-          if (snapshot.length < 2) {
-            pointerDragRef.current = null;
-            setIsTrackingDrag(false);
-            return;
-          }
-
           st.rects = snapshot;
           st.isDragging = true;
           const ownRect = snapshot.find((r) => r.id === st.nbId);
           setDraggedWidth(ownRect?.width || 64);
           setDraggingPoolIds(st.poolIds);
           setDraggingNbId(st.nbId);
+          setDragSourceCategory(st.sourceCategory);
           setDropTargetNbId(st.nbId);
+          hoveredShelfCatRef.current = st.sourceCategory;
+          setHoveredShelfCategory(st.sourceCategory);
         } else {
           return;
         }
       }
 
       e.preventDefault();
-      setDragTranslateX(dx);
+      setDragTranslate({ x: dx, y: dy });
 
-      const ownRect = st.rects.find((r) => r.id === st.nbId);
-      if (!ownRect || st.rects.length === 0) return;
+      // Identify the shelf currently under the pointer
+      const elemUnder = document.elementFromPoint(e.clientX, e.clientY);
+      const shelfEl = elemUnder?.closest('[data-shelf-category]');
+      const targetCat = shelfEl?.getAttribute('data-shelf-category') || null;
 
-      const movedCenterX = ownRect.centerX + dx;
-      let closest = st.rects[0];
-      let minDist = Math.abs(movedCenterX - closest.centerX);
-
-      for (let i = 1; i < st.rects.length; i++) {
-        const candidate = st.rects[i];
-        const dist = Math.abs(movedCenterX - candidate.centerX);
-        if (dist < minDist) {
-          minDist = dist;
-          closest = candidate;
-        }
+      if (targetCat !== hoveredShelfCatRef.current) {
+        hoveredShelfCatRef.current = targetCat;
+        setHoveredShelfCategory(targetCat);
       }
 
-      if (closest.id !== st.currentTargetId) {
-        st.currentTargetId = closest.id;
-        setDropTargetNbId(closest.id);
+      // Check if hovering over a specific notebook on that shelf
+      const spineEl = elemUnder?.closest('[data-notebook-id]');
+      const hoveredBookId = spineEl?.getAttribute('data-notebook-id') || null;
+
+      if (targetCat === st.sourceCategory && st.rects.length > 0) {
+        const ownRect = st.rects.find((r) => r.id === st.nbId);
+        if (ownRect) {
+          const movedCenterX = ownRect.centerX + dx;
+          let closest = st.rects[0];
+          let minDist = Math.abs(movedCenterX - closest.centerX);
+
+          for (let i = 1; i < st.rects.length; i++) {
+            const candidate = st.rects[i];
+            const d = Math.abs(movedCenterX - candidate.centerX);
+            if (d < minDist) {
+              minDist = d;
+              closest = candidate;
+            }
+          }
+
+          if (closest.id !== st.currentTargetId) {
+            st.currentTargetId = closest.id;
+            setDropTargetNbId(closest.id);
+          }
+        }
+      } else if (hoveredBookId && hoveredBookId !== st.nbId) {
+        st.currentTargetId = hoveredBookId;
+        setDropTargetNbId(hoveredBookId);
+      } else {
+        st.currentTargetId = '';
+        setDropTargetNbId(null);
       }
     };
 
@@ -1030,19 +1083,38 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
 
     const finishDrag = () => {
       const st = pointerDragRef.current;
+      const targetShelf = hoveredShelfCatRef.current;
+
       pointerDragRef.current = null;
+      hoveredShelfCatRef.current = null;
       setIsTrackingDrag(false);
       setDraggingNbId(null);
       setDraggingPoolIds([]);
-      setDragTranslateX(0);
+      setDragTranslate({ x: 0, y: 0 });
       setDropTargetNbId(null);
+      setDragSourceCategory(null);
+      setHoveredShelfCategory(null);
 
       if (st?.isDragging) {
         suppressNextClickRef.current = true;
         setTimeout(() => {
           suppressNextClickRef.current = false;
-        }, 120);
-        if (st.currentTargetId && st.currentTargetId !== st.nbId) {
+        }, 150);
+
+        if (targetShelf && targetShelf !== st.sourceCategory) {
+          onMoveNotebookRef.current(
+            st.nbId,
+            targetShelf,
+            st.currentTargetId && st.currentTargetId !== st.nbId
+              ? st.currentTargetId
+              : undefined
+          );
+          pulseTargetNotebook(st.nbId);
+          const movingBook = notebooksRef.current.find((n) => n.id === st.nbId);
+          showShelfVoiceNotice(
+            `« ${movingBook?.title || 'Carnet'} » déplacé vers l'étagère « ${targetShelf} »`
+          );
+        } else if (st.currentTargetId && st.currentTargetId !== st.nbId) {
           onReorderRef.current(st.nbId, st.currentTargetId);
         }
       }
@@ -1070,6 +1142,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
     pointerDragRef.current = {
       nbId: nb.id,
       poolIds,
+      sourceCategory: nb.category || 'Autres carnets',
       startX: e.clientX,
       startY: e.clientY,
       isDragging: false,
@@ -1077,6 +1150,66 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
       rects: [],
     };
     setIsTrackingDrag(true);
+  };
+
+  const handleHtml5DragStart = (
+    e: React.DragEvent<HTMLButtonElement>,
+    nb: Notebook
+  ) => {
+    e.dataTransfer.setData('application/carnetier-notebook-id', nb.id);
+    e.dataTransfer.setData('text/plain', nb.id);
+    e.dataTransfer.effectAllowed = 'move';
+    const cat = nb.category || 'Autres carnets';
+    setDraggingNbId(nb.id);
+    setDragSourceCategory(cat);
+    hoveredShelfCatRef.current = cat;
+    setHoveredShelfCategory(cat);
+  };
+
+  const handleHtml5DragEnd = () => {
+    setDraggingNbId(null);
+    setDragSourceCategory(null);
+    setHoveredShelfCategory(null);
+    hoveredShelfCatRef.current = null;
+    setDropTargetNbId(null);
+    suppressNextClickRef.current = true;
+    setTimeout(() => {
+      suppressNextClickRef.current = false;
+    }, 150);
+  };
+
+  const handleHtml5ShelfDragOver = (
+    e: React.DragEvent<HTMLElement>,
+    category: string
+  ) => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    if (hoveredShelfCatRef.current !== category) {
+      hoveredShelfCatRef.current = category;
+      setHoveredShelfCategory(category);
+    }
+  };
+
+  const handleHtml5ShelfDrop = (
+    e: React.DragEvent<HTMLElement>,
+    targetCategory: string
+  ) => {
+    e.preventDefault();
+    const nbId =
+      e.dataTransfer.getData('application/carnetier-notebook-id') ||
+      draggingNbId;
+    if (!nbId) return;
+    const sourceCat = dragSourceCategory;
+
+    if (targetCategory && targetCategory !== sourceCat) {
+      onMoveNotebookRef.current(nbId, targetCategory);
+      pulseTargetNotebook(nbId);
+      const movingBook = notebooksRef.current.find((n) => n.id === nbId);
+      showShelfVoiceNotice(
+        `« ${movingBook?.title || 'Carnet'} » déplacé vers l'étagère « ${targetCategory} »`
+      );
+    }
+    handleHtml5DragEnd();
   };
 
   const renderRealisticSpine = (nb: Notebook, idx: number, poolIds: string[]) => {
@@ -1103,7 +1236,12 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
       dropTargetNbId && isInSamePool ? draggingPoolIds.indexOf(dropTargetNbId) : -1;
 
     let siblingShiftX = 0;
-    if (dragIdx !== -1 && hoverIdx !== -1 && !isDraggingThis) {
+    if (
+      dragIdx !== -1 &&
+      hoverIdx !== -1 &&
+      !isDraggingThis &&
+      hoveredShelfCategory === dragSourceCategory
+    ) {
       const gapStep = draggedWidth + 3;
       if (dragIdx < hoverIdx && idx > dragIdx && idx <= hoverIdx) {
         siblingShiftX = -gapStep;
@@ -1117,8 +1255,10 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
       ...spinePhotoStyle,
       ...(isDraggingThis
         ? {
-            transform: `translate3d(${dragTranslateX}px, -8px, 0) scale(1.04)`,
-            zIndex: 30,
+            transform: `translate3d(${dragTranslate.x}px, ${dragTranslate.y}px, 0) scale(1.06) rotate(3deg)`,
+            opacity: 0.78,
+            zIndex: 50,
+            pointerEvents: 'none',
           }
         : siblingShiftX !== 0
           ? {
@@ -1135,7 +1275,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
       detectedThemes.length > 0
         ? `Thèmes : ${detectedThemes.map((t) => t.label).join(', ')}`
         : '',
-      'Cliquer pour sélectionner, double-cliquer pour ouvrir',
+      'Cliquer pour sélectionner, glisser pour déplacer ou réorganiser',
     ]
       .filter(Boolean)
       .join(' — ');
@@ -1147,8 +1287,12 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
           spineRefs.current[nb.id] = el;
         }}
         type="button"
+        draggable
+        data-notebook-id={nb.id}
         aria-current={isSelected ? 'true' : undefined}
         style={dragTransformStyle}
+        onDragStart={(e) => handleHtml5DragStart(e, nb)}
+        onDragEnd={handleHtml5DragEnd}
         onPointerDown={(e) => handleSpinePointerDown(e, nb, poolIds)}
         onClick={() => {
           if (suppressNextClickRef.current) return;
@@ -1766,18 +1910,46 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                     const canDeleteShelf = categories.includes(category);
                     const shelfResolved = getResolvedWallForCategory(category);
                     const hasCustomShelfWall = Boolean(shelfWallsByCategory[category]);
+                    const isShelfHovered = Boolean(
+                      draggingNbId && hoveredShelfCategory === category
+                    );
+                    const isSourceShelf = dragSourceCategory === category;
                     return (
                       <div
                         key={category}
-                        className="flex flex-col min-w-0"
+                        data-shelf-category={category}
+                        onDragOver={(e) => handleHtml5ShelfDragOver(e, category)}
+                        onDrop={(e) => handleHtml5ShelfDrop(e, category)}
+                        className={`flex flex-col min-w-0 rounded-xl transition-all duration-200 ${
+                          isShelfHovered
+                            ? 'ring-2 ring-light-primary/80 ring-offset-2 ring-offset-light-surface-container-low shadow-xl scale-[1.008]'
+                            : ''
+                        }`}
                       >
                         <div
                           style={shelfResolved.css}
-                          className="relative pt-5 sm:pt-6 px-3 rounded-t-xl border-x border-t border-light-outline-variant overflow-x-auto"
+                          className={`relative pt-5 sm:pt-6 px-3 rounded-t-xl border-x border-t border-light-outline-variant overflow-x-auto transition-colors duration-200 ${
+                            isShelfHovered ? 'bg-light-primary/5' : ''
+                          }`}
                         >
                           <div className="flex items-end justify-start gap-[3px] pb-0.5 min-w-max">
                             {items.map((nb, idx) =>
                               renderRealisticSpine(nb, idx, poolIds)
+                            )}
+
+                            {/* Emplacement de dépôt en pointillés lumineux */}
+                            {isShelfHovered && !isSourceShelf && (
+                              <div
+                                aria-hidden="true"
+                                className="ml-1 flex flex-col items-center justify-center w-12 sm:w-16 h-48 sm:h-56 rounded-t-[6px] border-2 border-dashed border-light-primary bg-light-primary/20 text-light-primary animate-pulse shrink-0 shadow-inner select-none pointer-events-none"
+                              >
+                                <span className="material-symbols-outlined text-[26px]">
+                                  arrow_downward
+                                </span>
+                                <span className="text-[10px] font-semibold mt-1 text-center px-1 leading-tight tracking-tight">
+                                  Déposer ici
+                                </span>
+                              </div>
                             )}
 
                             {/* Ghost Spine Slot: Poser un carnet sur cette étagère */}
@@ -1862,6 +2034,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
               <LooseStickiesWorkspace
                 stickies={looseStickies}
                 hasNotebooks={notebooks.length > 0}
+                notebooks={notebooks}
                 isSorting={isSortingStickies}
                 errorMessage={stickySortError}
                 stickyCardRefs={stickyCardRefs}
@@ -1869,6 +2042,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                 onUpdateSticky={handleUpdateLooseSticky}
                 onDeleteSticky={handleDeleteLooseSticky}
                 onSortStickies={handleSortLooseStickies}
+                onTransferSticky={handleTransferSticky}
               />
             </>
           ) : (
@@ -1884,29 +2058,57 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                 activeNotebook.category &&
                   shelfWallsByCategory[activeNotebook.category]
               );
+              const isActiveShelfHovered = Boolean(
+                draggingNbId && hoveredShelfCategory === activeShelfCategory
+              );
+              const isSourceOfActive = dragSourceCategory === activeShelfCategory;
               return (
             <>
               {/* Active Notebook's Resizable Shelf */}
               <section
                 ref={shelfSectionRef}
+                data-shelf-category={activeShelfCategory}
+                onDragOver={(e) => handleHtml5ShelfDragOver(e, activeShelfCategory)}
+                onDrop={(e) => handleHtml5ShelfDrop(e, activeShelfCategory)}
                 aria-label={`Étagère ${activeShelfCategory}`}
                 style={
                   customShelfWidth !== null
                     ? { width: `${customShelfWidth}px`, maxWidth: '100%' }
                     : undefined
                 }
-                className={`relative flex flex-col min-w-0 ${
+                className={`relative flex flex-col min-w-0 rounded-xl transition-all duration-200 ${
                   customShelfWidth !== null ? '' : 'w-full'
+                } ${
+                  isActiveShelfHovered
+                    ? 'ring-2 ring-light-primary/80 ring-offset-2 ring-offset-light-surface-container-low shadow-xl scale-[1.008]'
+                    : ''
                 }`}
               >
                 <div className="relative">
                   <div
                     style={activeShelfResolved.css}
-                    className="relative pt-5 sm:pt-7 px-3 pr-4 rounded-t-xl border-x border-t border-light-outline-variant overflow-x-auto transition-[background-color] duration-150"
+                    className={`relative pt-5 sm:pt-7 px-3 pr-4 rounded-t-xl border-x border-t border-light-outline-variant overflow-x-auto transition-colors duration-150 ${
+                      isActiveShelfHovered ? 'bg-light-primary/5' : ''
+                    }`}
                   >
                     <div className="flex items-end justify-start gap-[3px] pb-0.5 min-w-max">
                       {activeShelfNotebooks.map((nb, idx) =>
                         renderRealisticSpine(nb, idx, activePoolIds)
+                      )}
+
+                      {/* Drop Zone Placeholder in Dashed Amber/Primary Style */}
+                      {isActiveShelfHovered && !isSourceOfActive && (
+                        <div
+                          aria-hidden="true"
+                          className="ml-1 flex flex-col items-center justify-center w-12 sm:w-16 h-48 sm:h-56 rounded-t-[6px] border-2 border-dashed border-light-primary bg-light-primary/20 text-light-primary animate-pulse shrink-0 shadow-inner select-none pointer-events-none"
+                        >
+                          <span className="material-symbols-outlined text-[26px]">
+                            arrow_downward
+                          </span>
+                          <span className="text-[10px] font-semibold mt-1 text-center px-1 leading-tight tracking-tight">
+                            Déposer ici
+                          </span>
+                        </div>
                       )}
 
                       <button

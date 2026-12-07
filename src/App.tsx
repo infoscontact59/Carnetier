@@ -742,6 +742,49 @@ export default function App() {
     });
   };
 
+  const handleMoveNotebookToShelf = (
+    notebookId: string,
+    targetCategory: string,
+    targetNotebookId?: string
+  ) => {
+    updateStateWithNotebooks((notebooks) => {
+      const fromIndex = notebooks.findIndex((nb) => nb.id === notebookId);
+      if (fromIndex === -1) return notebooks;
+
+      const list = [...notebooks];
+      const [moved] = list.splice(fromIndex, 1);
+      const updatedMoved: Notebook = {
+        ...moved,
+        category: targetCategory,
+        updatedAtLabel: "Modifié aujourd'hui",
+      };
+
+      if (targetNotebookId && targetNotebookId !== notebookId) {
+        const toIndex = list.findIndex((nb) => nb.id === targetNotebookId);
+        if (toIndex !== -1) {
+          list.splice(toIndex, 0, updatedMoved);
+          return list;
+        }
+      }
+
+      let lastCatIndex = -1;
+      for (let i = list.length - 1; i >= 0; i--) {
+        if (list[i].category === targetCategory) {
+          lastCatIndex = i;
+          break;
+        }
+      }
+
+      if (lastCatIndex !== -1) {
+        list.splice(lastCatIndex + 1, 0, updatedMoved);
+      } else {
+        list.push(updatedMoved);
+      }
+
+      return list;
+    });
+  };
+
   const handleToggleAutoBackup = () => {
     setState((prev) => {
       const nextState: CarnetierState = {
@@ -1072,6 +1115,7 @@ export default function App() {
           onRestoreNotebooksSnapshot={handleRestoreNotebooksSnapshot}
           onAppendVoiceNote={handleQuickAppendVoiceNote}
           onCreateNotebookWithOptions={handleCreateNotebookWithOptions}
+          onMoveNotebook={handleMoveNotebookToShelf}
         />
       )}
 

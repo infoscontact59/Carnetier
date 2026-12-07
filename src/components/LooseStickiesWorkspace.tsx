@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import {
   LooseStickyNote,
+  Notebook,
   StickyColor,
   StrokePath,
   StrokePoint,
@@ -12,6 +13,7 @@ import { WebSourcesFooter } from './WebSourcesFooter';
 interface LooseStickiesWorkspaceProps {
   stickies: LooseStickyNote[];
   hasNotebooks: boolean;
+  notebooks?: Notebook[];
   isSorting: boolean;
   errorMessage: string | null;
   stickyCardRefs: React.MutableRefObject<Record<string, HTMLDivElement | null>>;
@@ -22,6 +24,11 @@ interface LooseStickiesWorkspaceProps {
   ) => void;
   onDeleteSticky: (id: string) => void;
   onSortStickies: () => void;
+  onTransferSticky?: (
+    sticky: LooseStickyNote,
+    targetNotebookId?: string,
+    newNotebookTitle?: string
+  ) => void;
 }
 
 const STICKY_CARD_BG: Record<StickyColor, string> = {
@@ -41,6 +48,7 @@ const STYLUS_INKS = [
 export const LooseStickiesWorkspace: React.FC<LooseStickiesWorkspaceProps> = ({
   stickies,
   hasNotebooks,
+  notebooks,
   isSorting,
   errorMessage,
   stickyCardRefs,
@@ -48,6 +56,7 @@ export const LooseStickiesWorkspace: React.FC<LooseStickiesWorkspaceProps> = ({
   onUpdateSticky,
   onDeleteSticky,
   onSortStickies,
+  onTransferSticky,
 }) => {
   const [inkColorsById, setInkColorsById] = useState<Record<string, string>>({});
   const [activeDraft, setActiveDraft] = useState<{
@@ -55,6 +64,9 @@ export const LooseStickiesWorkspace: React.FC<LooseStickiesWorkspaceProps> = ({
     points: StrokePoint[];
     color: string;
   } | null>(null);
+  const [transferringStickyId, setTransferringStickyId] = useState<string | null>(null);
+  const [isCreatingNewForTransfer, setIsCreatingNewForTransfer] = useState(false);
+  const [newNotebookTitleDraft, setNewNotebookTitleDraft] = useState('');
   const svgRefs = useRef<Record<string, SVGSVGElement | null>>({});
 
   const readyCount = stickies.filter(hasStickyContent).length;
@@ -298,6 +310,26 @@ export const LooseStickiesWorkspace: React.FC<LooseStickiesWorkspaceProps> = ({
                     )}
                   </div>
 
+                  {onTransferSticky && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTransferringStickyId((prev) =>
+                          prev === sticky.id ? null : sticky.id
+                        );
+                        setNewNotebookTitleDraft('');
+                        setIsCreatingNewForTransfer(false);
+                      }}
+                      title="Transférer vers un carnet..."
+                      aria-label="Transférer vers un carnet..."
+                      className="w-6 h-6 rounded-full inline-flex items-center justify-center hover:bg-black/10 text-light-on-surface-variant hover:text-light-primary transition-colors"
+                    >
+                      <span className="material-symbols-outlined text-[15px]">
+                        drive_file_move
+                      </span>
+                    </button>
+                  )}
+
                   <button
                     type="button"
                     onClick={() => onDeleteSticky(sticky.id)}
@@ -310,6 +342,98 @@ export const LooseStickiesWorkspace: React.FC<LooseStickiesWorkspaceProps> = ({
                     </span>
                   </button>
                 </div>
+
+                {/* Popover de transfert vers carnet existant ou nouveau carnet */}
+                {transferringStickyId === sticky.id && onTransferSticky && (
+                  <div className="absolute inset-x-2 top-10 z-30 p-2.5 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant shadow-lg text-light-on-surface flex flex-col gap-2">
+                    <div className="flex items-center justify-between pb-1 border-b border-light-outline-variant/50">
+                      <span className="font-label text-[11px] font-semibold text-light-on-surface flex items-center gap-1">
+                        <span className="material-symbols-outlined text-[14px] text-light-primary">drive_file_move</span>
+                        Transférer ce Post-it
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setTransferringStickyId(null)}
+                        className="w-5 h-5 rounded-full hover:bg-black/10 inline-flex items-center justify-center text-light-on-surface-variant"
+                      >
+                        <span className="material-symbols-outlined text-[13px]">close</span>
+                      </button>
+                    </div>
+
+                    {!isCreatingNewForTransfer ? (
+                      <>
+                        {notebooks && notebooks.length > 0 ? (
+                          <div className="max-h-36 overflow-y-auto flex flex-col gap-0.5 pr-0.5">
+                            <span className="text-[10px] text-light-on-surface-variant uppercase tracking-wider font-semibold px-1 py-0.5">
+                              Choisir un carnet existant :
+                            </span>
+                            {notebooks.map((nb) => (
+                              <button
+                                key={nb.id}
+                                type="button"
+                                onClick={() => {
+                                  onTransferSticky(sticky, nb.id);
+                                  setTransferringStickyId(null);
+                                }}
+                                className="w-full text-left px-2 py-1.5 rounded hover:bg-light-primary/10 hover:text-light-primary text-[12px] flex items-center justify-between transition-colors"
+                              >
+                                <span className="truncate font-medium">{nb.title}</span>
+                                <span className="text-[10px] text-light-on-surface-variant ml-2 shrink-0">
+                                  {nb.category || 'Autres'}
+                                </span>
+                              </button>
+                            ))}
+                          </div>
+                        ) : (
+                          <p className="text-[11px] text-light-on-surface-variant italic px-1">
+                            Aucun carnet existant.
+                          </p>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setIsCreatingNewForTransfer(true)}
+                          className="w-full py-1 text-center text-[11px] font-medium text-light-primary border-t border-light-outline-variant/60 hover:underline pt-1.5"
+                        >
+                          + Créer un nouveau carnet...
+                        </button>
+                      </>
+                    ) : (
+                      <div className="flex flex-col gap-1.5">
+                        <span className="text-[10px] text-light-on-surface-variant uppercase tracking-wider font-semibold px-0.5">
+                          Titre du nouveau carnet :
+                        </span>
+                        <input
+                          type="text"
+                          value={newNotebookTitleDraft}
+                          onChange={(e) => setNewNotebookTitleDraft(e.target.value)}
+                          placeholder="Ex: Idées de projet, Recettes..."
+                          autoFocus
+                          className="w-full h-7 px-2 text-[12px] rounded border border-light-outline-variant bg-light-surface-container-low text-light-on-surface focus:outline-light-primary"
+                        />
+                        <div className="flex items-center gap-1.5 justify-end mt-1">
+                          <button
+                            type="button"
+                            onClick={() => setIsCreatingNewForTransfer(false)}
+                            className="px-2 py-1 text-[11px] rounded text-light-on-surface-variant hover:bg-black/5"
+                          >
+                            Retour
+                          </button>
+                          <button
+                            type="button"
+                            disabled={!newNotebookTitleDraft.trim()}
+                            onClick={() => {
+                              onTransferSticky(sticky, undefined, newNotebookTitleDraft.trim());
+                              setTransferringStickyId(null);
+                            }}
+                            className="px-2.5 py-1 text-[11px] rounded bg-light-primary text-light-on-primary hover:bg-light-primary-container disabled:opacity-40"
+                          >
+                            Créer et transférer
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {isStylus ? (
                   <div className="relative rounded-md border border-dashed border-black/20 bg-white/35 overflow-hidden">
