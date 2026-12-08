@@ -1,0 +1,32 @@
+{
+  "users": {
+    "test@carnetier.fr": {
+      "id": "u-1796633195152-f1auz",
+      "email": "test@carnetier.fr",
+      "password": "secretpassword",
+      "display_name": "Abonné Test",
+      "plan": "free",
+      "ai_quota_used": 0,
+      "ai_quota_limit": 40,
+      "created_at": "2026-12-07T08:46:35.152Z"
+    }
+  },
+  "userData": {
+    "u-1796633195152-f1auz": {
+      "notebooks": [
+        {
+          "id": "nb-1",
+          "title": "Carnet Test",
+          "category": "Test",
+          "defaultMode": "notes",
+          "bindingColor": "terracotta",
+          "bindingMaterial": "leather",
+          "pages": []
+        }
+      ],
+      "looseStickies": [],
+      "settings": null,
+      "syncedAt": "2026-12-07T08:46:47.212Z"
+    }
+  }
+}

@@ -332,6 +332,213 @@ async function startServer() {
   const app = express();
   app.use(express.json({ limit: '35mb' }));
 
+  // Dev storage for Cloud & Account testing in development/preview
+  const DEV_STORE_PATH = path.join(__dirname, '.dev_cloud_store.json');
+  function loadDevStore(): {
+    users: Record<string, any>;
+    userData: Record<string, any>;
+  } {
+    try {
+      if (fs.existsSync(DEV_STORE_PATH)) {
+        return JSON.parse(fs.readFileSync(DEV_STORE_PATH, 'utf-8'));
+      }
+    } catch {
+      // Ignore
+    }
+    return { users: {}, userData: {} };
+  }
+
+  function saveDevStore(data: {
+    users: Record<string, any>;
+    userData: Record<string, any>;
+  }) {
+    try {
+      fs.writeFileSync(DEV_STORE_PATH, JSON.stringify(data, null, 2), 'utf-8');
+    } catch {
+      // Ignore
+    }
+  }
+
+  // Routes d'authentification compatibles PHP 8.4 Obambu
+  app.all(['/api/auth.php', '/api/auth'], (req, res) => {
+    const action = (req.query.action || req.body?.action || '').toString();
+    const store = loadDevStore();
+
+    if (action === 'register') {
+      const email = (req.body?.email || '').toString().toLowerCase().trim();
+      const password = (req.body?.password || '').toString();
+      const displayName =
+        (req.body?.display_name || '').toString().trim() || 'Abonné Carnetier';
+
+      if (!email.includes('@') || password.length < 6) {
+        return res.status(400).json({
+          error:
+            'Adresse email invalide ou mot de passe trop court (min. 6 caractères).',
+        });
+      }
+
+      if (store.users[email]) {
+        return res
+          .status(409)
+          .json({ error: 'Cette adresse email est déjà utilisée.' });
+      }
+
+      const userId =
+        'u-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7);
+      const user = {
+        id: userId,
+        email,
+        password,
+        display_name: displayName,
+        plan: 'free',
+        ai_quota_used: 0,
+        ai_quota_limit: 40,
+        created_at: new Date().toISOString(),
+      };
+      store.users[email] = user;
+      saveDevStore(store);
+
+      const token = Buffer.from(
+        JSON.stringify({ uid: userId, email })
+      ).toString('base64');
+      return res.status(201).json({
+        success: true,
+        message: 'Compte créé avec succès.',
+        token,
+        user: {
+          id: userId,
+          email,
+          display_name: displayName,
+          plan: 'free',
+          ai_quota_used: 0,
+          ai_quota_limit: 40,
+        },
+      });
+    }
+
+    if (action === 'login') {
+      const email = (req.body?.email || '').toString().toLowerCase().trim();
+      const password = (req.body?.password || '').toString();
+      const user = store.users[email];
+
+      if (!user || user.password !== password) {
+        return res
+          .status(401)
+          .json({ error: 'Email ou mot de passe incorrect.' });
+      }
+
+      const token = Buffer.from(
+        JSON.stringify({ uid: user.id, email })
+      ).toString('base64');
+      return res.json({
+        success: true,
+        token,
+        user: {
+          id: user.id,
+          email: user.email,
+          display_name: user.display_name,
+          plan: user.plan,
+          ai_quota_used: user.ai_quota_used,
+          ai_quota_limit: user.ai_quota_limit,
+        },
+      });
+    }
+
+    if (action === 'me') {
+      const authHeader = req.headers.authorization || '';
+      const token = authHeader.replace(/^Bearer\s+/i, '');
+      try {
+        const payload = JSON.parse(
+          Buffer.from(token, 'base64').toString('utf-8')
+        );
+        const user = Object.values(store.users).find(
+          (u: any) => u.id === payload.uid
+        );
+        if (user) {
+          return res.json({
+            authenticated: true,
+            user: {
+              id: user.id,
+              email: user.email,
+              display_name: user.display_name,
+              plan: user.plan,
+              ai_quota_used: user.ai_quota_used,
+              ai_quota_limit: user.ai_quota_limit,
+            },
+          });
+        }
+      } catch {
+        // Ignore
+      }
+      return res.status(401).json({ error: 'Non authentifié.' });
+    }
+
+    return res.status(400).json({ error: 'Action inconnue' });
+  });
+
+  // Routes de synchronisation compatibles PHP 8.4 Obambu
+  app.all(['/api/sync.php', '/api/sync'], (req, res) => {
+    const authHeader = req.headers.authorization || '';
+    const token = authHeader.replace(/^Bearer\s+/i, '');
+    let userId: string | null = null;
+    let userObj: any = null;
+    const store = loadDevStore();
+
+    try {
+      const payload = JSON.parse(
+        Buffer.from(token, 'base64').toString('utf-8')
+      );
+      userId = payload.uid;
+      userObj = Object.values(store.users).find((u: any) => u.id === userId);
+    } catch {
+      // Ignore
+    }
+
+    if (!userId || !userObj) {
+      return res
+        .status(401)
+        .json({ error: 'Non authentifié. Veuillez vous connecter.' });
+    }
+
+    if (req.method === 'GET') {
+      const uData = store.userData[userId] || {};
+      return res.json({
+        success: true,
+        user: {
+          id: userObj.id,
+          email: userObj.email,
+          display_name: userObj.display_name,
+          plan: userObj.plan,
+          ai_quota_used: userObj.ai_quota_used,
+          ai_quota_limit: userObj.ai_quota_limit,
+        },
+        notebooks: uData.notebooks || [],
+        looseStickies: uData.looseStickies || [],
+        settings: uData.settings || null,
+        syncedAt: uData.syncedAt || new Date().toISOString(),
+      });
+    }
+
+    if (req.method === 'POST') {
+      const { notebooks, looseStickies, settings } = req.body || {};
+      const syncedAt = new Date().toISOString();
+      store.userData[userId] = {
+        notebooks: Array.isArray(notebooks) ? notebooks : [],
+        looseStickies: Array.isArray(looseStickies) ? looseStickies : [],
+        settings: settings || null,
+        syncedAt,
+      };
+      saveDevStore(store);
+      return res.json({
+        success: true,
+        syncedAt,
+        message: 'Données synchronisées avec succès.',
+      });
+    }
+
+    return res.status(405).json({ error: 'Méthode non autorisée.' });
+  });
+
   app.post('/api/sort-stickies', async (req, res) => {
     try {
       const apiKey = process.env.GEMINI_API_KEY?.trim();

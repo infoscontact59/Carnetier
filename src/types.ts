@@ -126,6 +126,16 @@ export interface DocumentChatMessage {
   timestampLabel: string;
 }
 
+export interface PageIllustrationItem {
+  id: string;
+  url: string;
+  caption?: string;
+  x: number;
+  y: number;
+  width: number;
+  height?: number;
+}
+
 export interface NotePage {
   id: string;
   pageNumber: number;
@@ -146,6 +156,7 @@ export interface NotePage {
   sketchStrokes: StrokePath[];
   sketchPos?: { x: number; y: number };
   stickies?: NoteStickyItem[];
+  illustrations?: PageIllustrationItem[];
   pageStrokes?: StrokePath[];
   paperType: PaperType;
   sheetWidth?: 'standard' | 'wide' | 'full';
@@ -214,12 +225,18 @@ export interface Notebook {
   boardStrokes: StrokePath[];
 }
 
+export interface TrashedNotebookItem {
+  notebook: Notebook;
+  deletedAt: string;
+}
+
 export interface CarnetierState {
   notebooks: Notebook[];
   categories: string[];
   selectedNotebookId: string;
   autoBackup: boolean;
   lastBackupTime: string;
+  trashedNotebooks?: TrashedNotebookItem[];
 }
 
 export const BINDING_COLOR_STYLES: Record<

@@ -3,6 +3,28 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <script>
+      (function() {
+        window.addEventListener('error', function(e) {
+          if (e.message && (e.message.includes('WebSocket') || e.message.includes('vite'))) {
+            e.stopImmediatePropagation?.();
+            e.preventDefault?.();
+          }
+        }, true);
+        window.addEventListener('unhandledrejection', function(e) {
+          if (e.reason && String(e.reason).includes('WebSocket')) {
+            e.preventDefault?.();
+          }
+        });
+        const _err = console.error;
+        console.error = function(...args) {
+          if (args[0] && typeof args[0] === 'string' && (args[0].includes('[vite]') || args[0].includes('WebSocket'))) {
+            return;
+          }
+          _err.apply(console, args);
+        };
+      })();
+    </script>
     <title>Carnetier — Étagère de carnets</title>
     <meta name="description" content="Étagère de carnets locale et hors ligne avec éditeur de notes sur papier pointillé et tableau libre au stylet." />
     <meta property="og:title" content="Carnetier — Étagère de carnets" />

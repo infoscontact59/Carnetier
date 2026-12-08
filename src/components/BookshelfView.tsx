@@ -17,6 +17,14 @@ import { PWAInstallButton } from './PWAInstallButton';
 import { LooseStickiesWorkspace } from './LooseStickiesWorkspace';
 import { ConversationalVoiceBanner } from './ConversationalVoiceBanner';
 import { WebSourcesFooter } from './WebSourcesFooter';
+import { CloudAccountModal } from './CloudAccountModal';
+import {
+  CloudUser,
+  fetchCloudNotebooks,
+  getLastSyncTime,
+  getStoredUser,
+  pushCloudNotebooks,
+} from '../utils/cloudSync';
 import { useMovablePanel } from '../hooks/useMovablePanel';
 import { compressImageFileToDataUrl } from '../utils/storage';
 import {
@@ -210,6 +218,53 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
   const appBgFileInputRef = useRef<HTMLInputElement | null>(null);
   const shelfWallPhotoTargetRef = useRef<string | null>(null);
   const coverPhotoInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [cloudUser, setCloudUser] = useState<CloudUser | null>(() => getStoredUser());
+  const [showAccountModal, setShowAccountModal] = useState(false);
+  const [isCloudSyncing, setIsCloudSyncing] = useState(false);
+  const [lastSyncTime, setLastSyncTimeState] = useState<string | null>(() => getLastSyncTime());
+
+  const handleTriggerCloudSync = async () => {
+    if (!cloudUser) {
+      setShowAccountModal(true);
+      return;
+    }
+    setIsCloudSyncing(true);
+    try {
+      const data = await fetchCloudNotebooks();
+      if (data.notebooks && data.notebooks.length > 0) {
+        onRestoreNotebooksSnapshot(data.notebooks);
+      }
+      if (data.looseStickies && data.looseStickies.length > 0) {
+        setLooseStickies(data.looseStickies);
+      }
+      setLastSyncTimeState(new Date().toISOString());
+      showShelfVoiceNotice('Étagères synchronisées avec votre Cloud');
+    } catch (err) {
+      console.warn('Sync failed:', err);
+    } finally {
+      setIsCloudSyncing(false);
+    }
+  };
+
+  const handleMigrateLocalToCloud = async () => {
+    if (!cloudUser) return;
+    setIsCloudSyncing(true);
+    try {
+      const syncTime = await pushCloudNotebooks(notebooks, looseStickies, {
+        appBgStyle,
+        wallStyle,
+        shelfWalls: shelfWallsByCategory,
+        customShelfWidth,
+      });
+      setLastSyncTimeState(syncTime);
+      showShelfVoiceNotice('Carnets locaux synchronisés sur votre compte Cloud');
+    } catch (err) {
+      console.warn('Migration failed:', err);
+    } finally {
+      setIsCloudSyncing(false);
+    }
+  };
 
   const [customShelfWidth, setCustomShelfWidth] = useState<number | null>(() => {
     try {
@@ -1837,6 +1892,30 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
               )}
             </div>
 
+            {/* Cloud & Account Button */}
+            <button
+              type="button"
+              onClick={() => setShowAccountModal(true)}
+              aria-label="Mon compte et synchronisation Cloud"
+              title={
+                cloudUser
+                  ? `Connecté en tant que ${cloudUser.email} (${cloudUser.plan.toUpperCase()})`
+                  : 'Compte & Synchronisation Cloud'
+              }
+              className={`inline-flex items-center gap-1.5 h-9 px-2.5 sm:px-3 rounded-full border text-label-sm font-medium transition-all shrink-0 ${
+                cloudUser
+                  ? 'bg-light-primary/10 border-light-primary/40 text-light-primary hover:bg-light-primary/20 shadow-2xs'
+                  : 'bg-light-surface-container-low border-light-outline-variant text-light-on-surface-variant hover:text-light-on-surface hover:border-light-primary'
+              }`}
+            >
+              <span className={`material-symbols-outlined text-[18px] ${isCloudSyncing ? 'animate-spin' : ''}`}>
+                {isCloudSyncing ? 'sync' : cloudUser ? 'cloud_done' : 'cloud_sync'}
+              </span>
+              <span className="hidden sm:inline text-[12px]">
+                {cloudUser ? cloudUser.display_name.split(' ')[0] : 'Cloud'}
+              </span>
+            </button>
+
             {/* Primary CTA: Nouvelle étagère */}
             <button
               type="button"
@@ -3396,6 +3475,17 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
         bottomClass={undoSortState ? 'bottom-20' : 'bottom-5'}
         onResume={shelfVoice.resume}
         onStop={shelfVoice.stop}
+      />
+
+      <CloudAccountModal
+        isOpen={showAccountModal}
+        user={cloudUser}
+        lastSyncTime={lastSyncTime}
+        isSyncing={isCloudSyncing}
+        onClose={() => setShowAccountModal(false)}
+        onUserChange={(u) => setCloudUser(u)}
+        onTriggerSync={handleTriggerCloudSync}
+        onMigrateLocalToCloud={handleMigrateLocalToCloud}
       />
     </div>
   );
